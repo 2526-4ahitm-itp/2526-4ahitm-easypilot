@@ -155,7 +155,7 @@ def clock(t):
     return f"{int(m):02d}:{int(sec):02d}:{int(sec * 100) % 100:02d}"
 
 
-FONT = "DIN Alternate,Avenir Next Condensed,Helvetica Neue"
+FONT = "DIN Alternate,Avenir Next Condensed,Helvetica Neue,Bahnschrift,Segoe UI"   # Windows: Bahnschrift (DIN-artig)
 W_A = 0.92              # Deckkraft Schrift
 L_A = 0.85              # Deckkraft Linien
 WHITE = (1, 1, 1, L_A)

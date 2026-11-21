@@ -97,10 +97,20 @@ class Keyboard:
 
 
 def open_controller():
-    """Kalibrierte Fernsteuerung (pilot.Controller) oder None."""
+    """Kalibrierte Fernsteuerung (pilot.Controller) oder None.
+
+    Mac: pilot.Controller mit autopilot/controller.local.json (RC 3 über hid_mac), wie bisher.
+    Windows: pad.open_pad() – SDL-Joystick/Gamepad, Kalibrierung in %APPDATA%/EasyPilotFreiflug, sonst Vorgabe."""
+    import sys
     try:
-        from ..pilot import Controller
-        c = Controller()
+        if sys.platform == "darwin":
+            from ..pilot import Controller
+            c = Controller()
+        else:
+            from .pad import open_pad
+            c = open_pad()
+            if c.hint:
+                print(f"Fernsteuerung {c.name}: {c.hint}")
     except Exception as e:          # kein Controller / nicht kalibriert
         print("Fernsteuerung nicht verfügbar:", e)
         return None
@@ -119,6 +129,8 @@ class Controls:
         self.use_kb = pad is None
         self.last_pad = None
         self.notice = None                      # (Text, Untertitel) für das OSD, holt main ab
+        if getattr(pad, "hint", None):          # Windows: nicht kalibriert (pad.py) – einmal zeigen
+            self.notice = (f"{pad.name} verbunden", pad.hint)
         self._found = threading.Event()
         self._stop = threading.Event()
         self._next_try = 0.0
@@ -144,6 +156,8 @@ class Controls:
             return "W/S Gas  A/D Gieren  Pfeile Nicken/Rollen"
         if self.pad is None:
             return "keine Fernsteuerung gefunden, Tastatur aktiv (Fernsteuerung einstecken)"
+        if getattr(self.pad, "hint", None):                 # Windows: Fernsteuerung noch nicht kalibriert (pad.py)
+            return f"{self.pad.name}: {self.pad.hint}"
         return f"{self.pad.name}" + (" + Tastatur, wer zuletzt bewegt wird, steuert" if self.mode == "auto" else "")
 
     @property
@@ -192,7 +206,7 @@ class Controls:
                 self.pad = pad
                 self.last_pad = None
                 self.use_kb = self.mode == "keyboard"
-                self.notice = (f"{pad.name} verbunden", f"Steuerung: {CTL_LABEL[self.mode]}")
+                self.notice = (f"{pad.name} verbunden", getattr(pad, "hint", None) or f"Steuerung: {CTL_LABEL[self.mode]}")
 
     # ---------------------------------------------------------------- Lesen
     def read(self):

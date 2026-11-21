@@ -142,7 +142,7 @@ def label(name):
     return f"{t['name']}  {t['stars']}/5"
 
 
-STAR_FONT = "Apple Symbols,Arial Unicode MS"
+STAR_FONT = "Apple Symbols,Arial Unicode MS,Segoe UI Symbol"
 
 
 def draw_card(hud, name, highlight=False):

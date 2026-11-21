@@ -33,6 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from ..geometry import qconj, qmul, qrot
+from . import plat
 
 GAME_MODES = ("ringe", "paket", "freestyle")
 MODE_ORDER = ["race", "checkpoint", "bomb", "ringe", "paket", "freestyle"]
@@ -41,7 +42,7 @@ MODE_LABEL = {"race": "Rennen (Tore)", "checkpoint": "Rennen mit Checkpoints", "
 MODE_SHORT = {"race": "Rennen", "checkpoint": "Checkpoint", "bomb": "Bomben", "ringe": "Ringe", "paket": "Paket",
               "freestyle": "Freestyle"}
 RACE_MODES = ("race", "checkpoint")      # beide fliegen die Tore (flight.mode = "race"), Geist + Copium
-GHOST_DIR = Path(__file__).resolve().parent.parent / "models" / "freefly_ghosts"
+GHOST_DIR = plat.ghost_dir()          # Mac: models/freefly_ghosts; Windows: %APPDATA%/EasyPilotFreiflug/ghosts
 GHOST_HZ = 60.0
 
 GREEN, RED, GOLD, CYAN, WHITE = (0.35, 1.0, 0.5, 1.0), (1.0, 0.35, 0.3, 1.0), (1.0, 0.82, 0.25, 1.0), \

@@ -1,0 +1,11 @@
+# EasyPilot Freiflug (python -m autopilot.freefly) – nur was der Sim braucht, für Windows und Mac.
+# Kein torch: die KI-Modi (Neuronales Netz, KI-Showcase) sind ohne torch im Menü übersprungen.
+# Voll (Liftoff-Autopilot, YOLO, Training) bleibt requirements-mac.txt bzw. die README im Ordner autopilot/.
+numpy>=1.26,<3
+pygame==2.6.1
+moderngl>=5.10,<6
+# „Nur Kamera“-Autopilot (Torerkennung im Bild); ohne opencv fällt der Modus auf „Rennlinie“ zurück
+opencv-python-headless>=4.9
+# nur Mac: autopilot/window.py lädt beim Import window_mac (Quartz/AppKit); unter Windows reicht ctypes
+pyobjc-framework-Quartz; sys_platform == "darwin"
+pyobjc-framework-Cocoa; sys_platform == "darwin"

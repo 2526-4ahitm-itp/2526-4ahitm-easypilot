@@ -23,7 +23,7 @@ class Text:
     def font(self, size, bold, family=None):
         key = (size, bold, family)
         if key not in self.fonts:
-            self.fonts[key] = pygame.font.SysFont(family or "Avenir Next,Helvetica Neue,Helvetica", size, bold=bold)
+            self.fonts[key] = pygame.font.SysFont(family or "Avenir Next,Helvetica Neue,Helvetica,Segoe UI,Arial", size, bold=bold)
         return self.fonts[key]
 
     def get(self, text, size, bold=True, outline=True, family=None):

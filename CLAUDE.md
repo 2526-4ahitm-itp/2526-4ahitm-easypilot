@@ -30,6 +30,11 @@ low-altitude GPS waypoint flights. Change `2026-10-14-tdot-autonomes-rennen`, FS
 Tests: `cd simulator && python -m unittest discover -s autopilot/tests -t .` (pure Python, run in CI).
 Never commit extracted game data (`autopilot/tracks/`) or `runs/`/`models/`.
 
+**Freiflug sim on Windows** (`simulator/autopilot/freefly/`, own FPV simulator): Mac is the main dev machine;
+Windows support lives in `freefly/plat.py` (paths, processes, relaunch) and `freefly/pad.py` (SDL controller,
+calibration). Windows setup/start/.exe: `simulator/windows/` (read `simulator/windows/CLAUDE.md` there),
+player docs `README-FREIFLUG.md`, exe build `.github/workflows/windows-exe.yml` (private repo remote `privat` only).
+
 `webinterface/` holds the Quarkus backend (`GET /api/status`), the Python relay (WebSocket → UDP broadcast, LAN only) and the React + three.js frontend that Phase 2 builds on.
 
 ## Deploy iOS App

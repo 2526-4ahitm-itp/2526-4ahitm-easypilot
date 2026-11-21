@@ -44,9 +44,9 @@ import sys
 import time
 from pathlib import Path
 
-if sys.platform == "darwin":
-    os.environ["SDL_VIDEODRIVER"] = "cocoa"       # pilot.py stellt sonst "dummy" ein
-os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+from . import plat                            # Mac/Windows-Weiche: Pfade, Video-Treiber, zweiter Sim, Neustart
+
+plat.setup_env()                              # Mac: SDL "cocoa" (pilot.py stellt sonst "dummy" ein)
 
 import moderngl
 import pygame
@@ -71,7 +71,7 @@ from . import look as look_fx                 # FPV-Look (Sauber/Digital/Analog)
 from . import sound as snd_mod                # Ton: Motor, Fahrtwind, Effekte (Menü „Ton …“, Taste N)
 
 DT = 0.002              # s, Physik-Schritt (500 Hz)
-SETTINGS = Path(__file__).resolve().parent.parent / "freefly.local.json"
+SETTINGS = plat.settings_file()          # Mac: autopilot/freefly.local.json; Windows: %APPDATA%/EasyPilotFreiflug
 
 
 KB_GAS = 0.8            # Gas pro Sekunde (W/S) bei „Gas-Tempo“ 1.0x
@@ -81,20 +81,7 @@ KB_GAS = 0.8            # Gas pro Sekunde (W/S) bei „Gas-Tempo“ 1.0x
 
 def _user_sim_running():
     """Läuft gerade ein Sim zum Fliegen (ohne --bench)? Dann darf ein Testlauf nicht sichtbar aufgehen."""
-    import os
-    import subprocess
-    try:
-        out = subprocess.run(["pgrep", "-fl", "autopilot.freefly"], capture_output=True, text=True).stdout
-    except OSError:
-        return False
-    for line in out.splitlines():
-        pid, _, cmd = line.partition(" ")
-        if pid.strip() == str(os.getpid()) or "--bench" in cmd or "--remote" in cmd or "freefly." in cmd \
-                or "claude" in cmd or "zsh" in cmd:
-            continue
-        if "-m autopilot.freefly" in cmd:
-            return True
-    return False
+    return plat.user_sim_running()          # Mac: pgrep; Windows: Prozessliste (plat.py)
 
 
 def load_settings(cam_tilt, hfov):
@@ -170,7 +157,7 @@ def menu_values(s):
     onoff = lambda k: "an" if s[k] else "aus"
     return {"tilt": f"{s['tilt']}°", "fov": f"{s['fov']}°", "mark": onoff("mark"), "hud": onoff("hud"),
             "auto": onoff("auto"), "mode": modes.MODE_LABEL[modes.mode_key(s["mode"])], "ap_k": f"{s['ap_k']:.1f}", "show_line": onoff("show_line"), "quick": onoff("quick"),
-            "ap_mode": "Bomben-Ziele" if s["mode"] == "bomb" else "nur Rennen/Bomben" if s["mode"] in modes.GAME_MODES + ("checkpoint",) else AP_MODES[s["ap_mode"]],
+            "ap_mode": "Bomben-Ziele" if s["mode"] == "bomb" else "nur Rennen/Bomben" if s["mode"] in modes.GAME_MODES + ("checkpoint",) else ap_mode_value(s),
             "ring_set": modes.RING_SETS[modes.ring_set_key(s.get("ring_set"))]["name"], "ghost": onoff("ghost"),
             "kb_sens": f"{round(s['kb_sens'] * 100)} %", "kb_gas": f"{s['kb_gas']:.1f}x",
             "ctl": CTL_LABEL.get(s.get("ctl"), "Automatisch"),
@@ -200,7 +187,7 @@ def change(s, key, direction):
         i = order.index(s["strecke"]) if s.get("strecke") in order else 0
         s["strecke"] = order[(i + (direction or 1)) % len(order)]
     elif key == "ap_mode":
-        order = list(AP_MODES)
+        order = [m for m in AP_MODES if m == s["ap_mode"] or not plat.ap_mode_missing(m)]   # fehlende Pakete: übersprungen
         s["ap_mode"] = order[(order.index(s["ap_mode"]) + (direction or 1)) % len(order)] if s["ap_mode"] in order else "line"
         if s["ap_mode"] in ("nn_learn", "nn_replay"):
             s["auto"] = True               # Showcase: gleich losfliegen lassen
@@ -224,6 +211,23 @@ def change(s, key, direction):
         s[key] = not s[key]
 
 
+def fit_ap_mode(s):
+    """Autopilot-Modus, der hier nicht fliegen kann (z. B. Netz ohne torch), wird zur Rennlinie (kein Absturz)."""
+    why = plat.ap_mode_missing(s.get("ap_mode"))
+    if why:
+        print(f"Autopilot-Modus {AP_MODES.get(s.get('ap_mode'), s.get('ap_mode'))} nicht verfügbar ({why}): Rennlinie")
+        s["ap_mode"] = "line"
+    return why
+
+
+def ap_mode_value(s):
+    """Menü-Text „Autopilot-Modus“; fehlen Pakete für andere Modi, steht es dahinter (ausgegraut statt Absturz)."""
+    missing = [m for m in AP_MODES if plat.ap_mode_missing(m)]
+    if not missing:
+        return AP_MODES[s["ap_mode"]]
+    return AP_MODES[s["ap_mode"]] + (" · ohne KI" if any(m.startswith("nn") for m in missing) else " · ohne Kamera")
+
+
 def stats_text(read_to_done, frame_times):
     if len(read_to_done) < 10:
         return "zu wenige Frames"
@@ -239,17 +243,62 @@ def stats_text(read_to_done, frame_times):
 
 def _swap_interval(n):
     """Nicht auf den Bildschirm-Takt warten: Bild sofort zeigen (weniger Latenz)."""
+    plat.swap_interval(n)
+
+
+def open_display(size, flags, msaa):
+    """Fenster mit OpenGL 3.3. Klappt es mit Kantenglättung nicht (manche Windows-Treiber), dann ohne."""
     try:
-        import ctypes
-        import glob
-        lib = glob.glob(os.path.join(os.path.dirname(pygame.__file__), ".dylibs", "libSDL2*.dylib"))
-        if lib:
-            ctypes.CDLL(lib[0]).SDL_GL_SetSwapInterval(n)
-    except Exception:
-        pass
+        return pygame.display.set_mode(size, flags, vsync=0)
+    except pygame.error as e:
+        if not msaa:
+            sys.exit(f"{plat.GL_HELP}\n({e})")
+        print(f"Fenster mit {msaa}x Kantenglättung geht nicht ({e}), versuche ohne")
+    pygame.display.gl_set_attribute(pygame.GL_MULTISAMPLEBUFFERS, 0)
+    pygame.display.gl_set_attribute(pygame.GL_MULTISAMPLESAMPLES, 0)
+    try:
+        return pygame.display.set_mode(size, flags, vsync=0)
+    except pygame.error as e:
+        sys.exit(f"{plat.GL_HELP}\n({e})")
+
+
+def selftest():
+    """Ohne Fenster: alles importieren, Welt bauen, ein paar Sekunden Physik + Autopilot rechnen (CI, .exe-Test)."""
+    import importlib
+    t0 = time.perf_counter()
+    for m in ("game", "gfx", "world", "auto", "osd", "attitude", "modes", "modes_gfx", "look", "sound", "ui",
+              "controls", "pad", "fx", "entities", "restart", "tracks", "remote", "nn_show", "physics_real"):
+        importlib.import_module(f"{__package__}.{m}")
+    rates, thrust = load_model()
+    load_camera()
+    s = load_settings(rates.camera_angle_deg, 120)
+    s["no_save"] = True
+    from .auto import Autopilot
+    for key in tracks.ORDER:
+        world = World(track=key)
+        print(f"Strecke {key}: {len(world.gates)} Tore, {len(world.boxes)} Kollisionsboxen")
+    world = World(track=tracks.DEFAULT)
+    flight = Flight(world, rates, thrust)
+    flight.armed = True
+    ap = Autopilot(world, rates, ap_thrust(thrust, "liftoff"), 0.6, laps=1)
+    for i in range(2500):                          # 5 s Physik mit dem Rennlinien-Autopiloten
+        if i % 50 == 0:
+            world.focus(flight.drone.pos)
+        flight.step(ap.step(flight.drone.state()), DT)
+    gates = len(ap.racer.progress.gate_times)
+    print(f"Autopilot 5 s: {gates} Tore, Absturz: {flight.crash_reason or 'nein'}")
+    if flight.crashed_at is not None or gates < 1:
+        sys.exit("Selbsttest: Autopilot ist nicht durchs erste Tor gekommen")
+    missing = {m: plat.ap_mode_missing(m) for m in AP_MODES}
+    print("Autopilot-Modi:", ", ".join(f"{AP_MODES[m]} {'ok' if not w else '(' + w + ')'}" for m, w in missing.items()))
+    print(f"Daten: {plat.data_dir()}  Einstellungen: {SETTINGS}")
+    print(f"Selbsttest OK ({time.perf_counter() - t0:.1f} s, Python {sys.version.split()[0]}, {sys.platform}"
+          f"{', exe' if plat.frozen() else ''})")
 
 
 def main():
+    if "--selftest" in sys.argv[1:]:
+        return selftest()
     ap = argparse.ArgumentParser(description="EasyPilot Freiflug")
     ap.add_argument("--window", action="store_true", help="im Fenster statt Vollbild")
     ap.add_argument("--size", default="1280x800")
@@ -309,10 +358,13 @@ def main():
             flags &= ~pygame.FULLSCREEN
             size = (1920, 1080)
         print("Testlauf unsichtbar (ein Sim zum Fliegen läuft gerade)")
-    pygame.display.set_mode(size, flags, vsync=0)
+    open_display(size, flags, msaa)
     pygame.display.set_caption("EasyPilot – Freiflug")
     size = pygame.display.get_window_size()
-    ctx = moderngl.create_context()
+    try:
+        ctx = moderngl.create_context(require=330)
+    except Exception as e:                        # Windows: alter Treiber / Remotedesktop liefert nur OpenGL 1.1
+        sys.exit(f"{plat.GL_HELP}\n({e})")
     _swap_interval(0)
     renderer = Renderer(ctx, world, size, settings["fov"], settings["tilt"])
     hud = Hud(renderer)
@@ -410,7 +462,7 @@ def main():
         if not args.window:
             argv += ["--window", "--size", "1600x900"]
         pygame.quit()
-        os.execv(sys.executable, [sys.executable, "-m", "autopilot.freefly", *argv])
+        plat.relaunch(argv)                               # Mac: os.execv wie bisher; Windows/.exe: neuer Prozess
 
     def repair():
         """Alles Zerstörte wieder aufbauen: Ziele (Personen, Autos, Busse), Häuser, Krater."""
@@ -507,6 +559,7 @@ def main():
         settings["ap_mode"] = "nn"
     if args.nn_show:
         settings["ap_mode"] = "nn_learn" if args.nn_show == "lernen" else "nn_replay"
+    fit_ap_mode(settings)                                 # ohne opencv/torch (schlanke Windows-Installation): Rennlinie
     restart(full=True)
     if os.environ.get("FREEFLY_SPIEL_TEST"):              # Bilder: Spielstand vorbereiten (modes.test_setup)
         modes.test_setup(flight, os.environ["FREEFLY_SPIEL_TEST"])

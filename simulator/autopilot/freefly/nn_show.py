@@ -40,6 +40,7 @@ from pathlib import Path
 import numpy as np
 
 from .nn import MODEL_DIR, YAW_RATE, heading_axes
+from . import plat
 
 EP_DIR = MODEL_DIR / "episodes"
 LEARN = MODEL_DIR / "learn.json"
@@ -257,7 +258,7 @@ class Recorder:
     def _writer(self):
         try:
             os.nice(5)
-        except OSError:
+        except (OSError, AttributeError):      # Windows: kein os.nice
             pass
         while True:
             ep, meta = self.q.get()
@@ -303,8 +304,7 @@ def read_json(path, default=None):
 def learner_alive():
     try:
         pid = int(PIDFILE.read_text().strip())
-        os.kill(pid, 0)
-        return pid
+        return pid if plat.pid_alive(pid) else None          # Windows: os.kill(pid, 0) würde ihn beenden
     except (OSError, ValueError):
         return None
 
@@ -321,14 +321,15 @@ def want_learner(physics):
 
 
 def start_learner(physics):
-    if learner_alive():
+    if learner_alive() or plat.frozen():                      # .exe: kein python -m (und kein torch)
         return False
     root = Path(__file__).resolve().parents[2]                 # simulator/
     log = open(MODEL_DIR / "learn.log", "a", encoding="utf-8")
     env = dict(os.environ, FREEFLY_PHYSIK=physics, PYTHONUNBUFFERED="1")
     env.pop("SDL_VIDEO_WINDOW_POS", None)
     subprocess.Popen([sys.executable, "-m", "autopilot.freefly.nn_learn"], cwd=str(root), env=env, stdout=log,
-                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                     creationflags=plat.no_window_flags())
     print("Lern-Prozess gestartet (nn_learn.py, Log models/freefly_nn/learn.log)", flush=True)
     return True
 
