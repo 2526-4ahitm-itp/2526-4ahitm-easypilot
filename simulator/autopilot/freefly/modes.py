@@ -21,6 +21,7 @@ game.on_crash(); take_result() holt ein fertiges Ergebnis (Bestwert in settings[
 Ein Neustart nach Absturz setzt den Lauf fort, R (Neustart von Hand), Moduswechsel oder ein fertiger Lauf
 beginnen neu (full).
 """
+import copy
 import json
 import math
 import os
@@ -33,15 +34,24 @@ import numpy as np
 from ..geometry import qconj, qmul, qrot
 
 GAME_MODES = ("ringe", "paket", "freestyle")
-MODE_ORDER = ["race", "bomb", "ringe", "paket", "freestyle"]
-MODE_LABEL = {"race": "Rennen (Tore)", "bomb": "Bomben", "ringe": "Ringe sammeln", "paket": "Paket ausliefern",
+MODE_ORDER = ["race", "checkpoint", "bomb", "ringe", "paket", "freestyle"]
+MODE_LABEL = {"race": "Rennen (Tore)", "checkpoint": "Rennen mit Checkpoints", "bomb": "Bomben", "ringe": "Ringe sammeln",
+              "paket": "Paket ausliefern", "freestyle": "Freestyle"}
+MODE_SHORT = {"race": "Rennen", "checkpoint": "Checkpoint", "bomb": "Bomben", "ringe": "Ringe", "paket": "Paket",
               "freestyle": "Freestyle"}
-MODE_SHORT = {"race": "Rennen", "bomb": "Bomben", "ringe": "Ringe", "paket": "Paket", "freestyle": "Freestyle"}
+RACE_MODES = ("race", "checkpoint")      # beide fliegen die Tore (flight.mode = "race"), Geist + Copium
 GHOST_DIR = Path(__file__).resolve().parent.parent / "models" / "freefly_ghosts"
 GHOST_HZ = 60.0
 
 GREEN, RED, GOLD, CYAN, WHITE = (0.35, 1.0, 0.5, 1.0), (1.0, 0.35, 0.3, 1.0), (1.0, 0.82, 0.25, 1.0), \
     (0.35, 0.9, 1.0, 1.0), (1.0, 1.0, 1.0, 1.0)
+PURPLE = (0.85, 0.45, 1.0, 1.0)          # neuer bester Abschnitt (Copium)
+
+CP_BACK = 1.5            # m: Respawn so weit vor dem Tor (zurück entlang der Flugbahn beim Durchflug)
+CP_STILL_BACK = 2.5      # m vor der Tormitte bei „Stillstand“
+CP_CRASH_WAIT = 0.6      # s: so lange sieht man den Absturz, dann Respawn am letzten Checkpoint
+CP_QUICK = 1.0           # s: Absturz so kurz nach dem Respawn (2x am selben Tor) -> nächster Respawn im Stillstand
+SPLIT_SHOW = 2.6         # s: Abschnittszeit am Tor im OSD
 
 
 def fmt_s(t, sign=False):
@@ -58,7 +68,8 @@ def fmt_pts(n):
 def mode_key(mode):
     m = str(mode or "race").strip().lower()
     return {"rings": "ringe", "ring": "ringe", "package": "paket", "pakete": "paket", "tricks": "freestyle",
-            "rennen": "race", "bomben": "bomb"}.get(m, m if m in MODE_ORDER else "race")
+            "rennen": "race", "bomben": "bomb", "cp": "checkpoint", "checkpoints": "checkpoint"}.get(
+        m, m if m in MODE_ORDER else "race")
 
 
 # ---------------------------------------------------------------------------------------------- Welt-Hilfen
@@ -188,13 +199,79 @@ class Game:
         return []
 
 
+# ---------------------------------------------------------------------------------------------- Copium (beste Abschnitte)
+
+def copium_path(track, physik, folder=None):
+    """Neben dem Geist: <strecke>-<physik>.copium.json (beste Abschnitte, Bestzeit-Runde)."""
+    folder = Path(folder or os.environ.get("FREEFLY_GHOST_DIR") or GHOST_DIR)
+    return folder / f"{track}-{physik}.copium.json"
+
+
+def load_copium(track, physik, n, folder=None):
+    """{"splits": [beste Zeit für den Abschnitt bis Tor i oder None] (Index 0 = letztes Tor -> Ziel),
+    "lap": Bestzeit (Runde) oder None, "lap_splits": Abschnitte dieser Runde, "date"}."""
+    d = {"splits": [None] * n, "lap": None, "lap_splits": None, "date": None}
+    try:
+        raw = json.loads(copium_path(track, physik, folder).read_text(encoding="utf-8"))
+        sp = list(raw.get("splits") or [])
+        if len(sp) == n:                       # Tore der Strecke geändert: alte Abschnitte passen nicht mehr
+            d["splits"] = [float(v) if v is not None else None for v in sp]
+            ls = raw.get("lap_splits")
+            d["lap"] = raw.get("lap")
+            d["lap_splits"] = ls if isinstance(ls, list) and len(ls) == n else None
+            d["date"] = raw.get("date")
+    except (OSError, ValueError, TypeError):
+        pass
+    return d
+
+
+def save_copium(d, track, physik, folder=None):
+    p = copium_path(track, physik, folder)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    out = {"track": track, "physik": physik, "splits": [None if v is None else round(v, 3) for v in d["splits"]],
+           "lap": None if d.get("lap") is None else round(d["lap"], 3), "date": time.strftime("%Y-%m-%d %H:%M"),
+           "lap_splits": d.get("lap_splits")}
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(out), encoding="utf-8")
+    tmp.replace(p)
+
+
+def copium_time(splits):
+    """Summe der besten Abschnitte = theoretisch beste Runde; None, solange ein Abschnitt fehlt."""
+    if not splits or any(v is None for v in splits):
+        return None
+    return float(sum(splits))
+
+
+def segments(gate_times, n, start_gate=0):
+    """Abschnittszeiten aus Torzeiten (Studio): gate_times[k] = Zeit am k-ten Tor ab start_gate (absolut).
+    -> Liste (Tor-Index, Abschnittszeit) für jedes Paar aufeinanderfolgender Tore."""
+    out = []
+    for k in range(1, len(gate_times)):
+        a, b = gate_times[k - 1], gate_times[k]
+        if a is not None and b is not None:
+            out.append(((start_gate + k) % n, b - a))
+    return out
+
+
+def _snap(d):
+    """Zustand der Drohne (Physik, Motoren, Regler, Akku) zum Zurücksetzen; Parameter/Raten werden geteilt."""
+    return copy.deepcopy({k: v for k, v in d.__dict__.items() if k not in ("p", "rates", "params")})
+
+
+def _unit(v):
+    n = math.sqrt(sum(x * x for x in v))
+    return tuple(x / n for x in v) if n > 1e-9 else None
+
+
 # ---------------------------------------------------------------------------------------------- Rennen + Geist
 
 class GhostRace(Game):
-    """Rennen mit Geist der Bestzeit (eine Runde: Start-/Zieltor bis wieder Start-/Zieltor)."""
+    """Rennen mit Geist der Bestzeit (eine Runde: Start-/Zieltor bis wieder Start-/Zieltor), Copium-Timer
+    (beste Abschnitte je Strecke + Physik) und im Modus „checkpoint“ Respawn am zuletzt durchflogenen Tor."""
     mode = "race"
 
-    def __init__(self, track, physik, show=True, save=True, folder=None):
+    def __init__(self, track, physik, show=True, save=True, folder=None, n=None, cp=False):
         super().__init__()
         self.track, self.physik, self.show, self.save, self.folder = track, physik, show, save, folder
         self.key = ("race", track, physik)
@@ -207,9 +284,35 @@ class GhostRace(Game):
         self._next = 0
         self._t_next = 0.0
         self.new_ghost = False
+        # Copium
+        self.n = n
+        self.cop = load_copium(track, physik, n, folder) if n else None
+        self.split = None                # letzter Abschnitt fürs OSD: dict (gate, t, delta, color, kind, at)
+        self.new_best_split = 0          # Zähler (Ton: neuer bester Abschnitt)
+        self._t_gate = None              # flight_time beim letzten Tor (None: noch keins in diesem Lauf)
+        self._g_gate = None              # Index des letzten Tors
+        self._clean = True               # Abschnitt seit dem letzten Tor ohne Respawn
+        self._lap_segs = None            # Abschnitte der laufenden Runde (für lap_splits)
+        # Checkpoints
+        self.cp = cp
+        self.cp_state = None             # Zustand beim letzten Tor
+        self.respawns = 0                # Respawns in diesem Lauf (OSD)
+        self.lap_respawns = 0            # in der laufenden Runde
+        self._t_resp = None              # flight_time beim letzten Respawn
+        self._quick = 0                  # schnelle Abstürze hintereinander am selben Tor
+
+    # ---------------------------------------------------------------- Ablauf
+    def _ensure_n(self, flight):
+        if self.n is None:
+            self.n = len(flight.world.gates)
+            self.cop = load_copium(self.track, self.physik, self.n, self.folder)
 
     def respawn(self, flight, full):
+        self._ensure_n(flight)
         self.rec, self.splits, self._ls, self._next, self.delta = None, [], flight.lap_start, flight.next_gate, None
+        self.split, self._t_gate, self._g_gate, self._clean, self._lap_segs = None, None, None, True, None
+        self.cp_state, self.respawns, self.lap_respawns = None, 0, 0
+        self._t_resp, self._quick = None, 0
 
     def lap_time(self, flight):
         return None if flight.lap_start is None else flight.flight_time - flight.lap_start
@@ -218,6 +321,7 @@ class GhostRace(Game):
         ls = flight.lap_start
         if flight.next_gate != self._next:
             passed, self._next = self._next, flight.next_gate
+            self._segment(flight, passed)
             if passed == 0 and ls is not None and self._ls is not None and flight.last_lap is not None:
                 self._lap_done(flight.last_lap)
             elif passed != 0 and ls is not None:
@@ -226,9 +330,13 @@ class GhostRace(Game):
                 b = self.best
                 if b and self.show and passed - 1 < len(b.get("splits", [])):
                     self._delta(t - b["splits"][passed - 1], passed)
+            if self.cp:
+                self.cp_state = {"gate": passed, "drone": _snap(flight.drone), "t": flight.flight_time}
+                self._quick = 0
         if ls != self._ls:                                   # neue Runde beginnt: Aufzeichnung neu
             self._ls = ls
             self.rec, self.splits, self._t_next = [], [], 0.0
+            self._lap_segs, self.lap_respawns = [None] * (self.n or 0), 0
         if self.rec is not None and ls is not None:
             t = flight.flight_time - ls
             if t >= self._t_next and len(self.rec) < 600 * GHOST_HZ:
@@ -236,6 +344,113 @@ class GhostRace(Game):
                 self.rec.append((*d.pos, *d.quat))
                 self._t_next += 1.0 / GHOST_HZ
 
+    # ---------------------------------------------------------------- Copium
+    def best_split(self, gate):
+        return self.cop["splits"][gate] if self.cop else None
+
+    def copium(self):
+        return copium_time(self.cop["splits"]) if self.cop else None
+
+    def best_lap(self):
+        """Bestzeit für Strecke + Physik: Copium-Datei, sonst die Geist-Runde."""
+        c = self.cop.get("lap") if self.cop else None
+        g = self.best["lap"] if self.best else None
+        return min([v for v in (c, g) if v is not None], default=None)
+
+    def _segment(self, flight, gate):
+        """Tor `gate` durchflogen: Abschnitt seit dem vorigen Tor werten (beste Zeit, OSD, speichern)."""
+        self._ensure_n(flight)
+        n, t = self.n, flight.flight_time
+        ok = (self._t_gate is not None and self._g_gate == (gate - 1) % n and self._clean and self.record
+              and n and self.cop is not None)
+        if ok:
+            seg = t - self._t_gate
+            old = self.cop["splits"][gate]
+            pb = (self.cop.get("lap_splits") or [None] * n)[gate]
+            if old is None or seg < old:
+                self.cop["splits"][gate] = seg
+                kind, color = "best", PURPLE if old is not None else GOLD
+                self.new_best_split += old is not None          # Ton nur, wenn eine alte Zeit geschlagen wurde
+                self._store()
+            else:
+                kind = "pb" if pb is not None and seg <= pb else "slow"
+                color = GREEN if kind == "pb" else RED
+            self.split = {"gate": gate, "t": seg, "delta": None if old is None else seg - old, "color": color,
+                          "kind": kind if old is not None else "first", "at": time.perf_counter()}
+            if self._lap_segs is not None and len(self._lap_segs) == n:
+                self._lap_segs[gate] = seg
+        elif self._t_gate is not None:
+            self.split = {"gate": gate, "t": t - self._t_gate, "delta": None, "color": WHITE,
+                          "kind": "respawn" if not self._clean else "none", "at": time.perf_counter()}
+            if self._lap_segs is not None and len(self._lap_segs) == n:
+                self._lap_segs[gate] = None
+        self._t_gate, self._g_gate, self._clean = t, gate, True
+
+    def _store(self):
+        if self.save:
+            try:
+                save_copium(self.cop, self.track, self.physik, self.folder)
+            except OSError as exc:
+                print("Copium speichern:", exc)
+
+    def reset_copium(self):
+        """Menü: beste Abschnitte (und Copium-Bestzeit) dieser Strecke + Physik löschen."""
+        if self.n:
+            self.cop = {"splits": [None] * self.n, "lap": None, "lap_splits": None, "date": None}
+        self.split = None
+        try:
+            copium_path(self.track, self.physik, self.folder).unlink()
+        except OSError:
+            pass
+
+    # ---------------------------------------------------------------- Checkpoints
+    def checkpoint(self, flight, keep_speed=True, extra=0.0):
+        """Drohne an das zuletzt durchflogene Tor zurücksetzen. keep_speed: Lage und Tempo wie beim Durchflug,
+        kurz vor dem Tor; sonst Stillstand, waagrecht in Flugrichtung des Tors. extra: Sekunden, die zur Uhr
+        kommen (Absturz-Pause; > 0 heißt: nach einem Absturz). Stürzt man zweimal hintereinander gleich nach dem
+        Respawn ab (CP_QUICK), kommt der nächste im Stillstand (sonst Endlosschleife, wenn der Durchflug in eine
+        Wand führt). -> "speed" / "still", oder False, wenn noch kein Tor durchflogen ist."""
+        st = self.cp_state
+        if st is None:
+            return False
+        if extra > 0:
+            quick = self._t_resp is not None and flight.flight_time - self._t_resp < CP_QUICK
+            self._quick = self._quick + 1 if quick else 0
+        forced = keep_speed and extra > 0 and self._quick >= 2            # nur automatische Respawns
+        keep_speed = keep_speed and not forced
+        d = flight.drone
+        d.__dict__.update(copy.deepcopy(st["drone"]))
+        g = flight.world.gates[st["gate"]]
+        fwd_gate = (math.sin(g.yaw), 0.0, math.cos(g.yaw))
+        v = _unit(d.vel)
+        if keep_speed and v is not None:
+            p = d.pos
+            d.pos = (p[0] - v[0] * CP_BACK, p[1] - v[1] * CP_BACK, p[2] - v[2] * CP_BACK)
+        else:
+            from ..geometry import axis_angle
+            c = g.center
+            d.pos = (c[0] - fwd_gate[0] * CP_STILL_BACK, c[1], c[2] - fwd_gate[2] * CP_STILL_BACK)
+            d.quat = tuple(axis_angle((0.0, 1.0, 0.0), g.yaw))
+            d.vel = (0.0, 0.0, 0.0)
+            d.omega = (0.0, 0.0, 0.0)
+            if hasattr(d, "domega"):
+                d.domega = [0.0, 0.0, 0.0]
+        flight.crashed_at = None
+        flight.crash_reason = ""
+        flight.armed, flight.frozen = True, False
+        flight.next_gate = (st["gate"] + 1) % len(flight.world.gates)
+        flight.flight_time += max(0.0, float(extra))
+        self._next = flight.next_gate
+        self._clean = False                          # dieser Abschnitt zählt nicht für Copium
+        self.respawns += 1
+        self.lap_respawns += 1
+        self._t_resp = flight.flight_time
+        g_ = "Start/Ziel" if st["gate"] == 0 else f"Tor {st['gate'] + 1}"
+        self.ann.say("CHECKPOINT", f"zurück zu {g_},  Respawn {self.respawns}" + (",  jetzt im Stillstand" if forced else ""),
+                     CYAN, 1.4 if forced else 0.9)
+        return "speed" if keep_speed else "still"
+
+    # ---------------------------------------------------------------- Geist
     def _delta(self, dt, gate):
         self.delta = (dt, gate, time.perf_counter())
         self.ann.say(fmt_s(dt, sign=True), f"Tor {gate + 1} gegen den Geist" if gate else "Runde gegen den Geist",
@@ -243,6 +458,11 @@ class GhostRace(Game):
 
     def _lap_done(self, lap):
         b = self.best
+        if self.record and self.cop is not None and (self.cop.get("lap") is None or lap < self.cop["lap"]):
+            self.cop["lap"] = lap                      # Bestzeit für Strecke + Physik (auch mit Respawns)
+            segs = self._lap_segs
+            self.cop["lap_splits"] = [None if v is None else round(v, 3) for v in segs] if segs else None
+            self._store()
         if b and self.show:
             self._delta(lap - b["lap"], 0)
         if not self.record or not self.rec or len(self.rec) < 10:
@@ -275,8 +495,15 @@ class GhostRace(Game):
 
     def summary(self):
         b = self.best
-        return {"mode": "race", "ghost": bool(b), "ghost_lap": b["lap"] if b else None, "show": self.show,
-                "delta": round(self.delta[0], 2) if self.delta else None}
+        sp = self.split
+        return {"mode": "checkpoint" if self.cp else "race", "ghost": bool(b), "ghost_lap": b["lap"] if b else None,
+                "show": self.show, "delta": round(self.delta[0], 2) if self.delta else None,
+                "copium": None if self.copium() is None else round(self.copium(), 3),
+                "best_splits": [None if v is None else round(v, 3) for v in (self.cop or {}).get("splits", [])],
+                "best_lap": None if self.best_lap() is None else round(self.best_lap(), 3),
+                "split": None if sp is None else {"gate": sp["gate"], "t": round(sp["t"], 3), "kind": sp["kind"],
+                                                  "delta": None if sp["delta"] is None else round(sp["delta"], 3)},
+                "respawns": self.respawns, "cp": self.cp}
 
     def draw_items(self, now, pos):
         return []
@@ -1004,6 +1231,75 @@ class Freestyle(Game):
                 "left": round(self.left(), 1), "tricks": len(self.log), "finished": self.finished}
 
 
+# ---------------------------------------------------------------------------------------------- Menü Checkpoints & Copium
+
+CP_MENU = [{"label": "Respawn", "kind": "value", "key": "cp_speed"},
+           {"label": "RC-Knopf", "kind": "value", "key": "cp_button"},
+           {"label": "Copium-Splits dieser Strecke löschen", "kind": "action", "key": "cp_reset"},
+           {"label": "Zurück", "kind": "action", "key": "back"}]
+CP_MENU_RESET = CP_MENU[2]["label"]
+CP_BUTTONS = 16          # Knopf 1..16 (Fernsteuerung meldet ihre Knöpfe als Nummern)
+
+
+def cp_button_label(b):
+    return "jeder (lang = von vorn)" if b is None else f"Knopf {int(b) + 1}"
+
+
+def cp_crash_due(flight, settings, now, seq_active=False):
+    """Checkpoint-Rennen: Absturz lange genug gezeigt -> jetzt automatisch ans letzte Tor (statt Neustart)?
+    None = kein Checkpoint-Fall (normaler Ablauf), False = noch warten, True = jetzt respawnen."""
+    g = getattr(flight, "game", None)
+    if (mode_key(settings.get("mode")) != "checkpoint" or flight.crashed_at is None or seq_active
+            or not isinstance(g, GhostRace) or g.cp_state is None):
+        return None
+    return now - flight.crashed_at >= CP_CRASH_WAIT
+
+
+def cp_menu_values(s):
+    return {"cp_speed": "mit Tempo vom Tor" if s.get("cp_speed", True) else "Stillstand",
+            "cp_button": cp_button_label(s.get("cp_button"))}
+
+
+def cp_change(s, key, direction):
+    """Menü-Änderung im Untermenü; True, wenn es ein Checkpoint-Schalter war."""
+    if key == "cp_speed":
+        s["cp_speed"] = not s.get("cp_speed", True)
+        return True
+    if key == "cp_button":                     # None (jeder Knopf) -> 0 -> 1 … -> 15 -> None
+        order = [None] + list(range(CP_BUTTONS))
+        b = s.get("cp_button")
+        i = order.index(b) if b in order else 0
+        s["cp_button"] = order[(i + (direction or 1)) % len(order)]
+        return True
+    return False
+
+
+def reset_copium(flight, settings, folder=None):
+    """Beste Abschnitte der aktuellen Strecke + Physik löschen (Datei und laufendes Spiel)."""
+    g = getattr(flight, "game", None)
+    if isinstance(g, GhostRace):
+        g.reset_copium()
+    else:
+        try:
+            copium_path(flight.world.track, settings.get("physik", "classic"), folder).unlink()
+        except OSError:
+            pass
+
+
+def copium_text(flight, settings):
+    """Untertitel fürs Menü: Copium und Bestzeit der aktuellen Strecke + Physik."""
+    g = getattr(flight, "game", None)
+    if isinstance(g, GhostRace):
+        cop, n, best = g.copium(), g.n, g.best_lap()
+        miss = sum(v is None for v in (g.cop or {}).get("splits", []))
+    else:
+        n = len(flight.world.gates)
+        d = load_copium(flight.world.track, settings.get("physik", "classic"), n)
+        cop, best, miss = copium_time(d["splits"]), d.get("lap"), sum(v is None for v in d["splits"])
+    c = fmt_s(cop) if cop is not None else (f"noch {miss} von {n} Abschnitten offen" if miss < n else "noch keine")
+    return f"Copium {c}" + (f"   ·   Bestzeit {fmt_s(best)}" if best else "")
+
+
 # ---------------------------------------------------------------------------------------------- Ablauf, Bestwerte
 
 def best_key(game):
@@ -1030,7 +1326,7 @@ def attach(flight, settings, full=False):
     world = flight.world
     if mode == "ringe":
         want = ("ringe", ring_set_key(settings.get("ring_set")))
-    elif mode == "race":
+    elif mode in RACE_MODES:                       # Rennen und Checkpoint-Rennen: gleicher Geist, gleiche Abschnitte
         want = ("race", world.track, settings.get("physik", "classic"))
     elif mode in GAME_MODES:
         want = (mode,)
@@ -1048,12 +1344,15 @@ def attach(flight, settings, full=False):
             g = Freestyle(world, float(settings.get("freestyle_time", FREESTYLE_TIME)))
         else:
             g = GhostRace(world.track, want[2], show=bool(settings.get("ghost", True)),
-                          save=bool(settings.get("ghost_save", True)))
+                          save=bool(settings.get("ghost_save", True)), n=len(world.gates))
         g.world = world
         full = True
-    if mode == "race":
+    if mode in RACE_MODES:
         g.show = bool(settings.get("ghost", True))
         g.record = not settings.get("auto")
+        if g.cp != (mode == "checkpoint"):
+            g.cp = mode == "checkpoint"
+            full = True
     flight.game = g
     g.respawn(flight, full)
     return g
@@ -1125,6 +1424,26 @@ def test_setup(flight, what):
         g.add("BACKFLIP", 200)
         g.add("DURCHFLUG", 300, "SCHEUNE")
         g.ann.items = [(t, s, c, t0, long) for t, s, c, t0, _ in g.ann.items]
+    elif what in ("copium", "checkpoint") and isinstance(g, GhostRace):
+        n = g.n or len(flight.world.gates)
+        base = [2.31, 1.84, 2.62, 3.05, 2.18, 2.74, 1.96, 2.40, 2.88, 2.15, 1.73, 2.52][:n] + [2.2] * max(0, n - 12)
+        g.cop = {"splits": base, "lap": sum(base) + 1.37, "lap_splits": [v + 0.11 for v in base], "date": None}
+        g.split = {"gate": 4, "t": 2.07, "delta": -0.11, "color": PURPLE, "kind": "best", "at": time.perf_counter(),
+                   "hold": True}
+        if what == "checkpoint":
+            g.cp, g.respawns = True, 2
+            g.ann.say("CHECKPOINT", "zurück zu Tor 4,  Respawn 2", CYAN, long)
+        flight.lap_start, flight.flight_time, flight.next_gate = 0.0, 11.42, 5
+        g._next, g._ls = 5, 0.0
+    elif what == "cp_flug" and isinstance(g, GhostRace):        # Messlauf: mit 12 m/s durch Tor 2, dann Absturz
+        gt = flight.world.gates[2]
+        fwd = (math.sin(gt.yaw), 0.0, math.cos(gt.yaw))
+        c = gt.center
+        from ..geometry import axis_angle
+        flight.drone.pos = (c[0] - 3.0 * fwd[0], c[1] + 0.8, c[2] - 3.0 * fwd[2])
+        flight.drone.vel = (12.0 * fwd[0], -5.0, 12.0 * fwd[2])          # schräg nach unten: hinter dem Tor Absturz
+        flight.drone.quat = tuple(axis_angle((0.0, 1.0, 0.0), gt.yaw))
+        flight.next_gate, g._next, flight.armed = 2, 2, True
     elif what == "geist" and isinstance(g, GhostRace):
         g.ann.say(fmt_s(-0.8, sign=True), "Tor 3 gegen den Geist", GREEN, long)
         g.delta = (-0.8, 2, time.perf_counter())

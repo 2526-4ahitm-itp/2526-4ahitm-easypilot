@@ -219,7 +219,7 @@
           <div class="hint" id="simCtlHint"></div>
         </div>
         <div class="seg" id="simModeSeg" style="grid-template-columns: repeat(3, 1fr)">
-          <button data-v="race" class="on">Rennen (Tore)</button><button data-v="bomb">Bomben-Ziele</button>
+          <button data-v="race" class="on">Rennen (Tore)</button><button data-v="checkpoint" title="Rennen mit Checkpoints: Absturz = zurück ans letzte Tor, die Uhr läuft weiter – wie Trackmania">Checkpoints</button><button data-v="bomb">Bomben-Ziele</button>
           <button data-v="ringe" title="Leuchtende Ringe im Dorf einsammeln, Reihenfolge egal – Wertung: Zeit">Ringe</button>
           <button data-v="paket" title="Pakete an der Station holen und an 5 Adressen sanft absetzen – Wertung: Punkte">Paket</button>
           <button data-v="freestyle" title="90 s Tricks: Flip, Rolle, Power-Loop, Split-S, Durchflug … – Wertung: Punkte">Freestyle</button>
@@ -290,6 +290,7 @@
         <table id="simSplits" class="splits"></table>
         <h3 class="sub">Bestenliste <span class="muted" id="simBoardHead"></span></h3>
         <table id="simRanking"></table>
+        <div class="hint" id="simCopium"></div>
       </div>
     </div>
   </div>
@@ -297,7 +298,8 @@
   <!-- EASYPILOT-SIM: results -->
   <div class="tab simtab" id="tab-simresults">
     <div class="results-grid">
-      <div class="card"><h3>Bestenliste <span class="muted" id="simBoardHead2"></span></h3><table id="simRanking2"></table></div>
+      <div class="card"><h3>Bestenliste <span class="muted" id="simBoardHead2"></span></h3><table id="simRanking2"></table>
+        <div class="hint" id="simCopium2"></div></div>
       <div class="card"><h3>Letzte Läufe</h3><table id="simRecent"></table></div>
       <div class="card"><h3>Autopilot-Bestzeiten je Art und Tempo</h3><table id="simRefs"></table></div>
     </div>
