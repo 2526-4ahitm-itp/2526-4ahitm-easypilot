@@ -374,6 +374,9 @@ class LiftoffOsd:
 
         if o["copium"] and not bomb and not gmode and game is not None and hasattr(game, "copium"):
             self._copium(B, txt, game, settings, W, H, s, S, now, big)
+        if ((o.get("ansage") or o.get("spiel")) and getattr(game, "cp", False)
+                and (getattr(game, "runup", None) is not None or getattr(game, "gas_hold", None) is not None)):
+            self._runup(B, txt, game, W, H, s, S, f_bot)
 
         B.flush(r.size)
         for text, x, y, size, anchor, tint, bold in texts:
@@ -426,6 +429,35 @@ class LiftoffOsd:
         else:                                                                # Hundertstel wie in Trackmania
             d_txt = f"{'+' if sp['delta'] >= 0 else '−'}{abs(sp['delta']):.2f} s".replace(".", ",")
         txt(d_txt, W / 2 + 118 * S, yy, 22 * S, tint=(col[0], col[1], col[2], a))
+
+    @staticmethod
+    def _runup(B, txt, game, W, H, s, S, f_bot):
+        """Checkpoint-Anlauf (modes.GhostRace.runup): klein unten im Sichtrahmen „RESPAWN · TOR 4“ mit Balken bis zur
+        Übergabe und dem Gas, auf das der Stick soll; danach bis die Gas-Übernahme fertig ist nur die Gas-Zeile."""
+        from .modes import CP_CATCH
+        y = f_bot - 44 * S
+        left = game.runup_left()
+        h = game.gas_hold
+        rec = game.handover_throttle() if left is not None else (h["rec"] if h else None)
+        p = game.player_thr
+        if left is not None:
+            ru = game.runup
+            k = 1.0 - (left / ru["dur"] if ru["dur"] > 0 else 0.0)
+            w = 240 * S
+            B.add(W / 2, y, w + 8 * S, 30 * S, (0, 0, 0, 0.30))
+            B.add(W / 2 - w / 2 + w * k / 2, y + 12 * S, w * k, 3 * S, (0.35, 0.9, 1.0, 0.9))
+            txt(f"RESPAWN  –  {game.gate_name()}  –  {left:.1f} s".replace(".", ","), W / 2, y - 2 * S, 18 * S,
+                tint=(0.55, 0.9, 1.0, 0.95))
+        elif h is not None and h["caught"] is not None:
+            return                                          # gefangen: kurz überblenden, nichts mehr anzeigen
+        if rec is None:
+            return
+        rp = round(rec * 100)
+        if p is None or abs(p - rec) <= CP_CATCH:
+            line, tint = f"GAS {rp}  PASST", (0.45, 1.0, 0.55, 0.9)
+        else:
+            line, tint = f"GAS {'HOCH' if p < rec else 'RUNTER'} AUF {rp}   (STICK {round(p * 100)})", (1.0, 0.8, 0.3, 0.95)
+        txt(line, W / 2, y + 30 * S, 15 * S, tint=tint, bold=False)
 
     @staticmethod
     def _missing(game):

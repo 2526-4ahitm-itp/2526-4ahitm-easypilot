@@ -233,7 +233,7 @@ class CheckpointTest(TmpGhosts, unittest.TestCase):
         v_pass, p_pass, q_pass = st["drone"]["vel"], st["drone"]["pos"], st["drone"]["quat"]
         fly(f, (0.6, 0.3, 0.4, -0.2), 0.6)                 # weiterfliegen, irgendwas anderes machen
         t_before = f.flight_time
-        self.assertTrue(g.checkpoint(f, keep_speed=True, extra=0.6))
+        self.assertTrue(g.checkpoint(f, keep_speed=True, extra=0.6, runup=False))   # „sofort mit Tempo“
         d = f.drone
         gate = f.world.gates[2]
         self.assertEqual(f.next_gate, 3)
@@ -314,15 +314,15 @@ class CheckpointTest(TmpGhosts, unittest.TestCase):
         for k in range(4):                                 # dreimal gleich nach dem Respawn wieder abgestürzt
             f.flight_time += 0.3
             f.crash("Hindernis getroffen")
-            hows.append(g.checkpoint(f, keep_speed=True, extra=modes.CP_CRASH_WAIT))
+            hows.append(g.checkpoint(f, keep_speed=True, extra=modes.CP_CRASH_WAIT, runup=False))
         self.assertEqual(hows[:2], ["speed", "speed"])
         self.assertEqual(hows[2:], ["still", "still"])
         self.assertEqual(f.drone.vel, (0.0, 0.0, 0.0))
-        self.assertEqual(g.checkpoint(f, keep_speed=True), "speed")         # Knopf (kein Absturz): wieder mit Tempo
+        self.assertEqual(g.checkpoint(f, keep_speed=True, runup=False), "speed")   # Knopf (kein Absturz): mit Tempo
         self.through_gate(f, 5)                            # neues Tor: Zähler von vorn
         f.flight_time += 0.3
         f.crash("x")
-        self.assertEqual(g.checkpoint(f, keep_speed=True, extra=0.6), "speed")
+        self.assertEqual(g.checkpoint(f, keep_speed=True, extra=0.6, runup=False), "speed")
 
     def test_no_checkpoint_before_first_gate(self):
         f, s = flight("checkpoint")
@@ -361,7 +361,7 @@ class CheckpointTest(TmpGhosts, unittest.TestCase):
         self.through_gate(f, 2, speed=10.0)
         soc = f.drone.soc
         fly(f, (0.7, 0.0, 0.5, 0.0), 0.5)
-        self.assertTrue(g.checkpoint(f, keep_speed=True))
+        self.assertTrue(g.checkpoint(f, keep_speed=True, runup=False))
         self.assertAlmostEqual(f.drone.soc, g.cp_state["drone"]["soc"])
         self.assertGreaterEqual(soc, f.drone.soc - 1e-9)
         thr = f.drone.sticks                               # wie beim Durchflug weiter: wieder sauber durchs Tor
@@ -371,8 +371,18 @@ class CheckpointTest(TmpGhosts, unittest.TestCase):
 
     def test_cp_menu(self):
         s = {}
-        self.assertEqual(modes.cp_menu_values(s)["cp_speed"], "mit Tempo vom Tor")   # Standard: Tempo
+        self.assertEqual(modes.cp_how(s), "runup")                           # Standard: Anlauf
+        self.assertIn("Anlauf", modes.cp_menu_values(s)["cp_speed"])
         modes.cp_change(s, "cp_speed", 1)
+        self.assertEqual((modes.cp_how(s), modes.cp_menu_values(s)["cp_speed"]), ("speed", "sofort mit Tempo vom Tor"))
+        modes.cp_change(s, "cp_speed", 1)
+        self.assertFalse(s["cp_speed"])
+        self.assertEqual(modes.cp_how(s), "still")
+        modes.cp_change(s, "cp_speed", 1)
+        self.assertEqual(modes.cp_how(s), "runup")
+        self.assertEqual(modes.cp_how({"cp_speed": True}), "runup")          # alte Einstellung (nur cp_speed): Anlauf
+        self.assertEqual(modes.cp_how({"cp_speed": False}), "still")
+        modes.cp_change(s, "cp_speed", -1)
         self.assertFalse(s["cp_speed"])
         self.assertIn("jeder", modes.cp_menu_values(s)["cp_button"])
         modes.cp_change(s, "cp_button", 1)

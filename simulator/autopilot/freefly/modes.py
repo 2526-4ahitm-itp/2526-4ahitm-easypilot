@@ -21,6 +21,7 @@ game.on_crash(); take_result() holt ein fertiges Ergebnis (Bestwert in settings[
 Ein Neustart nach Absturz setzt den Lauf fort, R (Neustart von Hand), Moduswechsel oder ein fertiger Lauf
 beginnen neu (full).
 """
+import collections
 import copy
 import json
 import math
@@ -51,6 +52,13 @@ CP_BACK = 1.5            # m: Respawn so weit vor dem Tor (zurück entlang der F
 CP_STILL_BACK = 2.5      # m vor der Tormitte bei „Stillstand“
 CP_CRASH_WAIT = 0.6      # s: so lange sieht man den Absturz, dann Respawn am letzten Checkpoint
 CP_QUICK = 1.0           # s: Absturz so kurz nach dem Respawn (2x am selben Tor) -> nächster Respawn im Stillstand
+# Respawn-Anlauf wie in Trackmania (Checkpoint-Rennen, Respawn „mit Anlauf“): die letzte Sekunde Flug vor dem Tor wird
+# aus der echten Aufzeichnung des Laufs abgespielt (ohne Steuerung), am Tor übernimmt die Physik den Durchflug-Zustand.
+CP_RUNUP = 1.0           # s: so viel Flug vor dem Tor wird abgespielt (weniger, wenn der Lauf noch nicht so lange ist)
+CP_RING = 1.25           # s: Ringpuffer der Aufzeichnung (jeder Physik-Schritt, 500 Hz)
+CP_CATCH = 0.06          # Gas-Übernahme: Spieler-Gas so nah am aufgezeichneten Gas = „gefangen“
+CP_CATCH_MAX = 0.5       # s: so lange hält die Drohne nach der Übergabe höchstens das aufgezeichnete Gas
+CP_BLEND = 0.3           # s: danach sanft vom aufgezeichneten Gas zum Spieler-Gas überblenden
 SPLIT_SHOW = 2.6         # s: Abschnittszeit am Tor im OSD
 
 
@@ -259,6 +267,30 @@ def _snap(d):
     return copy.deepcopy({k: v for k, v in d.__dict__.items() if k not in ("p", "rates", "params")})
 
 
+def _sample(d, rt):
+    """Ein Eintrag im Ringpuffer (Anlauf): Zeit, Lage, Tempo, Drehraten, Sticks und Motor (Ton/OSD). ~2 µs."""
+    w = getattr(d, "w", None)
+    return (rt, d.pos, d.quat, d.vel, d.omega, d.sticks, getattr(d, "motor", None), getattr(d, "thrust", None),
+            tuple(w) if w is not None else None)
+
+
+def _show(d, s):
+    """Aufgezeichneten Eintrag auf die Drohne legen (nur fürs Abspielen; die Physik rechnet dabei nicht)."""
+    d.pos, d.quat, d.vel, d.omega, d.sticks = s[1], s[2], s[3], s[4], s[5]
+    if s[6] is not None:
+        d.motor = s[6]
+    if s[7] is not None:
+        d.thrust = s[7]
+    if s[8] is not None:
+        d.w = list(s[8])
+
+
+def handover_throttle(game):
+    """Gas beim Durchflug des Checkpoint-Tors (Tastatur-Gas wird darauf gesetzt) oder None."""
+    st = getattr(game, "cp_state", None)
+    return None if st is None else float(st["drone"]["sticks"][0])
+
+
 def _unit(v):
     n = math.sqrt(sum(x * x for x in v))
     return tuple(x / n for x in v) if n > 1e-9 else None
@@ -300,6 +332,13 @@ class GhostRace(Game):
         self.lap_respawns = 0            # in der laufenden Runde
         self._t_resp = None              # flight_time beim letzten Respawn
         self._quick = 0                  # schnelle Abstürze hintereinander am selben Tor
+        # Respawn-Anlauf
+        self._ring = collections.deque() # Ringpuffer (_sample) der letzten CP_RING s, nur im Checkpoint-Rennen
+        self._rt = 0.0                   # Uhr des Ringpuffers (nur Physik-Schritte, steht bei Absturz/Anlauf)
+        self.runup = None                # laufender Anlauf: dict (pre, i, t, dur, state) oder None
+        self.gas_hold = None             # Gas-Übernahme nach dem Anlauf: dict (rec, t, caught) oder None
+        self.handovers = 0               # Zähler: Physik hat am Tor übernommen (Ton)
+        self.player_thr = None           # Gas-Stick des Spielers (OSD-Hinweis während Anlauf/Übernahme)
 
     # ---------------------------------------------------------------- Ablauf
     def _ensure_n(self, flight):
@@ -313,12 +352,20 @@ class GhostRace(Game):
         self.split, self._t_gate, self._g_gate, self._clean, self._lap_segs = None, None, None, True, None
         self.cp_state, self.respawns, self.lap_respawns = None, 0, 0
         self._t_resp, self._quick = None, 0
+        self._ring.clear()
+        self.runup = self.gas_hold = None
 
     def lap_time(self, flight):
         return None if flight.lap_start is None else flight.flight_time - flight.lap_start
 
     def step(self, flight, prev, dt):
         ls = flight.lap_start
+        if self.cp:                                          # Ringpuffer für den Anlauf (jeder Physik-Schritt)
+            self._rt += dt
+            ring = self._ring
+            ring.append(_sample(flight.drone, self._rt))
+            while ring[0][0] < self._rt - CP_RING:
+                ring.popleft()
         if flight.next_gate != self._next:
             passed, self._next = self._next, flight.next_gate
             self._segment(flight, passed)
@@ -331,12 +378,17 @@ class GhostRace(Game):
                 if b and self.show and passed - 1 < len(b.get("splits", [])):
                     self._delta(t - b["splits"][passed - 1], passed)
             if self.cp:
-                self.cp_state = {"gate": passed, "drone": _snap(flight.drone), "t": flight.flight_time}
+                pre = [x for x in self._ring if x[0] >= self._rt - CP_RUNUP - 1e-9]    # letzte Sekunde bis Durchflug
+                self.cp_state = {"gate": passed, "drone": _snap(flight.drone), "t": flight.flight_time, "pre": pre}
                 self._quick = 0
         if ls != self._ls:                                   # neue Runde beginnt: Aufzeichnung neu
             self._ls = ls
             self.rec, self.splits, self._t_next = [], [], 0.0
             self._lap_segs, self.lap_respawns = [None] * (self.n or 0), 0
+        self._rec_ghost(flight)
+
+    def _rec_ghost(self, flight):
+        ls = flight.lap_start
         if self.rec is not None and ls is not None:
             t = flight.flight_time - ls
             if t >= self._t_next and len(self.rec) < 600 * GHOST_HZ:
@@ -404,12 +456,15 @@ class GhostRace(Game):
             pass
 
     # ---------------------------------------------------------------- Checkpoints
-    def checkpoint(self, flight, keep_speed=True, extra=0.0):
-        """Drohne an das zuletzt durchflogene Tor zurücksetzen. keep_speed: Lage und Tempo wie beim Durchflug,
-        kurz vor dem Tor; sonst Stillstand, waagrecht in Flugrichtung des Tors. extra: Sekunden, die zur Uhr
+    def checkpoint(self, flight, keep_speed=True, extra=0.0, runup=True):
+        """Drohne an das zuletzt durchflogene Tor zurücksetzen. keep_speed + runup (Standard): Anlauf wie in
+        Trackmania, die letzte Sekunde vor dem Tor aus der Aufzeichnung abspielen, am Tor übernimmt die Physik den
+        Durchflug-Zustand (runup_step, _handover). keep_speed ohne runup: sofort, Lage und Tempo wie beim Durchflug,
+        CP_BACK vor dem Tor; sonst Stillstand, waagrecht in Flugrichtung des Tors. extra: Sekunden, die zur Uhr
         kommen (Absturz-Pause; > 0 heißt: nach einem Absturz). Stürzt man zweimal hintereinander gleich nach dem
         Respawn ab (CP_QUICK), kommt der nächste im Stillstand (sonst Endlosschleife, wenn der Durchflug in eine
-        Wand führt). -> "speed" / "still", oder False, wenn noch kein Tor durchflogen ist."""
+        Wand führt; dann auch kein Anlauf). -> "runup" / "speed" / "still", oder False, wenn noch kein Tor
+        durchflogen ist. Während eines Anlaufs: Anlauf beginnt von vorn."""
         st = self.cp_state
         if st is None:
             return False
@@ -418,12 +473,19 @@ class GhostRace(Game):
             self._quick = self._quick + 1 if quick else 0
         forced = keep_speed and extra > 0 and self._quick >= 2            # nur automatische Respawns
         keep_speed = keep_speed and not forced
+        self.runup = self.gas_hold = None
         d = flight.drone
         d.__dict__.update(copy.deepcopy(st["drone"]))
         g = flight.world.gates[st["gate"]]
         fwd_gate = (math.sin(g.yaw), 0.0, math.cos(g.yaw))
         v = _unit(d.vel)
-        if keep_speed and v is not None:
+        pre = st.get("pre") or []
+        how = "speed" if keep_speed else "still"
+        if keep_speed and runup and len(pre) >= 2:
+            _show(d, pre[0])                                         # Anlauf: erster Eintrag der Aufzeichnung
+            self.runup = {"pre": pre, "i": 0, "t": 0.0, "dur": pre[-1][0] - pre[0][0], "state": st}
+            how = "runup"
+        elif keep_speed and v is not None:
             p = d.pos
             d.pos = (p[0] - v[0] * CP_BACK, p[1] - v[1] * CP_BACK, p[2] - v[2] * CP_BACK)
         else:
@@ -446,9 +508,75 @@ class GhostRace(Game):
         self.lap_respawns += 1
         self._t_resp = flight.flight_time
         g_ = "Start/Ziel" if st["gate"] == 0 else f"Tor {st['gate'] + 1}"
-        self.ann.say("CHECKPOINT", f"zurück zu {g_},  Respawn {self.respawns}" + (",  jetzt im Stillstand" if forced else ""),
-                     CYAN, 1.4 if forced else 0.9)
-        return "speed" if keep_speed else "still"
+        if how != "runup":                       # Anlauf: nur kleiner Hinweis im OSD (sonst verdeckt es die Sicht)
+            self.ann.say("CHECKPOINT", f"zurück zu {g_},  Respawn {self.respawns}" + (",  jetzt im Stillstand" if forced else ""),
+                         CYAN, 1.4 if forced else 0.9)
+        return how
+
+    def handover_throttle(self):
+        return handover_throttle(self)
+
+    def gate_name(self):
+        st = self.cp_state
+        return "" if st is None else "START/ZIEL" if st["gate"] == 0 else f"TOR {st['gate'] + 1}"
+
+    def runup_left(self):
+        """Sekunden bis zur Übergabe am Tor (OSD) oder None."""
+        ru = self.runup
+        return None if ru is None else max(0.0, ru["dur"] - ru["t"])
+
+    def runup_step(self, flight, sticks, dt):
+        """Ein Physik-Schritt während des Anlaufs (Flight.step): Sticks des Spielers zählen nicht, die Drohne folgt
+        der Aufzeichnung in Echtzeit; die Uhr läuft weiter. Am Ende (= Durchflug) übernimmt die Physik."""
+        ru = self.runup
+        self.player_thr = sticks[0]
+        if not ru.get("hold"):                         # hold: nur für Bilder (test_setup „anlauf“)
+            ru["t"] += dt
+        flight.flight_time += dt
+        pre = ru["pre"]
+        t = pre[0][0] + ru["t"]
+        i = ru["i"]
+        while i + 1 < len(pre) and pre[i + 1][0] <= t + 1e-9:
+            i += 1
+        ru["i"] = i
+        _show(flight.drone, pre[i])
+        self._rec_ghost(flight)
+        if ru["t"] >= ru["dur"] - 1e-9:
+            self._handover(flight)
+
+    def _handover(self, flight):
+        """Durchflug erreicht: genau der aufgezeichnete Zustand am Tor (Lage, Tempo, Drehraten, Motoren, Regler),
+        Ringpuffer = die abgespielte Sekunde (bleibt lückenlos für das nächste Tor), Gas-Übernahme beginnt."""
+        ru, self.runup = self.runup, None
+        d = flight.drone
+        d.__dict__.update(copy.deepcopy(ru["state"]["drone"]))
+        pre = ru["pre"]
+        off = self._rt - pre[-1][0]
+        self._ring = collections.deque((x[0] + off, *x[1:]) for x in pre)
+        self.gas_hold = {"rec": float(d.sticks[0]), "t": 0.0, "caught": None}
+        self._t_resp = flight.flight_time               # Schutz vor Absturz-Schleifen zählt ab der Übergabe
+        self.handovers += 1
+
+    def take_sticks(self, sticks, dt):
+        """Gas-Übernahme nach dem Anlauf (Flight.step): erst das aufgezeichnete Gas halten, bis der Spieler-Stick
+        es „fängt“ (|Δ| ≤ CP_CATCH) oder CP_CATCH_MAX vorbei ist, dann in CP_BLEND sanft zum Spieler-Gas.
+        Tastatur: Gas steht schon auf dem Durchflug-Wert, wird sofort gefangen. Nur Gas, die anderen Achsen sofort."""
+        h = self.gas_hold
+        p = float(sticks[0])
+        self.player_thr = p
+        h["t"] += dt
+        rec = h["rec"]
+        if h["caught"] is None and (abs(p - rec) <= CP_CATCH or h["t"] >= CP_CATCH_MAX):
+            h["caught"] = h["t"]
+        if h["caught"] is None:
+            thr = rec
+        else:
+            a = min(1.0, (h["t"] - h["caught"]) / CP_BLEND)
+            a = a * a * (3.0 - 2.0 * a)
+            thr = rec + (p - rec) * a
+            if a >= 1.0:
+                self.gas_hold = None
+        return (thr, *sticks[1:])
 
     # ---------------------------------------------------------------- Geist
     def _delta(self, dt, gate):
@@ -503,7 +631,7 @@ class GhostRace(Game):
                 "best_lap": None if self.best_lap() is None else round(self.best_lap(), 3),
                 "split": None if sp is None else {"gate": sp["gate"], "t": round(sp["t"], 3), "kind": sp["kind"],
                                                   "delta": None if sp["delta"] is None else round(sp["delta"], 3)},
-                "respawns": self.respawns, "cp": self.cp}
+                "respawns": self.respawns, "cp": self.cp, "runup": self.runup is not None}
 
     def draw_items(self, now, pos):
         return []
@@ -1255,15 +1383,28 @@ def cp_crash_due(flight, settings, now, seq_active=False):
     return now - flight.crashed_at >= CP_CRASH_WAIT
 
 
+CP_RESPAWN = [("runup", "mit Anlauf (1 s, wie Trackmania)"), ("speed", "sofort mit Tempo vom Tor"),
+              ("still", "Stillstand")]
+
+
+def cp_how(s):
+    """Respawn-Art aus den Einstellungen: cp_speed (alt, Standard True) und cp_runup (neu, Standard True)."""
+    if not s.get("cp_speed", True):
+        return "still"
+    return "runup" if s.get("cp_runup", True) else "speed"
+
+
 def cp_menu_values(s):
-    return {"cp_speed": "mit Tempo vom Tor" if s.get("cp_speed", True) else "Stillstand",
+    return {"cp_speed": dict(CP_RESPAWN)[cp_how(s)],
             "cp_button": cp_button_label(s.get("cp_button"))}
 
 
 def cp_change(s, key, direction):
     """Menü-Änderung im Untermenü; True, wenn es ein Checkpoint-Schalter war."""
-    if key == "cp_speed":
-        s["cp_speed"] = not s.get("cp_speed", True)
+    if key == "cp_speed":                      # Anlauf -> sofort -> Stillstand -> Anlauf
+        order = [k for k, _ in CP_RESPAWN]
+        nxt = order[(order.index(cp_how(s)) + (direction or 1)) % len(order)]
+        s["cp_speed"], s["cp_runup"] = nxt != "still", nxt == "runup"
         return True
     if key == "cp_button":                     # None (jeder Knopf) -> 0 -> 1 … -> 15 -> None
         order = [None] + list(range(CP_BUTTONS))
@@ -1444,6 +1585,27 @@ def test_setup(flight, what):
         flight.drone.vel = (12.0 * fwd[0], -5.0, 12.0 * fwd[2])          # schräg nach unten: hinter dem Tor Absturz
         flight.drone.quat = tuple(axis_angle((0.0, 1.0, 0.0), gt.yaw))
         flight.next_gate, g._next, flight.armed = 2, 2, True
+    elif what == "anlauf" and isinstance(g, GhostRace):         # Bild: Anlauf auf Tor 4, 0,4 s vor dem Durchflug
+        gt = flight.world.gates[3]
+        fwd = (math.sin(gt.yaw), 0.0, math.cos(gt.yaw))
+        c = gt.center
+        from ..geometry import axis_angle
+        d = flight.drone
+        d.pos, d.vel = c, (12.0 * fwd[0], 0.0, 12.0 * fwd[2])
+        d.quat = tuple(axis_angle((0.0, 1.0, 0.0), gt.yaw))
+        d.sticks = (0.28, 0.0, 0.0, 0.0)
+        pre = [_sample(d, 0.0)]
+        for k in range(1, 501):
+            t = k * 0.002
+            q = (c[0] - fwd[0] * 12.0 * (1.0 - t), c[1], c[2] - fwd[2] * 12.0 * (1.0 - t))
+            pre.append((t, q, *pre[0][2:]))
+        g.cp, g.respawns = True, 1
+        g.cp_state = {"gate": 3, "drone": _snap(d), "t": 0.0, "pre": pre}
+        g.checkpoint(flight)
+        g.runup["t"], g.runup["i"], g.runup["hold"] = 0.6, 300, True
+        _show(d, pre[300])
+        g.player_thr = 0.12
+        flight.lap_start, flight.flight_time = 0.0, 8.31
     elif what == "geist" and isinstance(g, GhostRace):
         g.ann.say(fmt_s(-0.8, sign=True), "Tor 3 gegen den Geist", GREEN, long)
         g.delta = (-0.8, 2, time.perf_counter())

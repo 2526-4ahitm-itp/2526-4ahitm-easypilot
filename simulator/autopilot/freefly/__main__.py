@@ -585,9 +585,15 @@ def main():
         if g.cp_state is None:
             skip_or_restart()
             return False
-        how = g.checkpoint(flight, keep_speed=bool(settings.get("cp_speed", True)), extra=extra)
-        thr = flight.drone.sticks[0] if how == "speed" else ap_thrust(thrust, settings["physik"]).hover_throttle
+        how = g.checkpoint(flight, keep_speed=modes.cp_how(settings) != "still", extra=extra,
+                           runup=modes.cp_how(settings) == "runup")
+        if how == "runup":                            # Anlauf: Tastatur-Gas gleich auf das Gas beim Durchflug
+            thr = modes.handover_throttle(g)
+        else:
+            thr = flight.drone.sticks[0] if how == "speed" else ap_thrust(thrust, settings["physik"]).hover_throttle
         pad.kb.throttle = max(0.0, min(1.0, thr))     # Tastatur: sofort weiterfliegen (RC: Stick bleibt, wo er ist)
+        print(f"Checkpoint {g.gate_name().title()}: Respawn {g.respawns} "
+              f"({ {'runup': 'Anlauf %.2f s' % (g.runup_left() or 0.0), 'speed': 'sofort', 'still': 'Stillstand'}[how] })")
         world.focus(flight.drone.pos)
         stats["counted"] = False
         return True
@@ -755,6 +761,8 @@ def main():
                         sticks = ap.step(flight.drone.state())
                 flight.step(sticks, DT)
                 t_phys += DT
+            if ap is None and getattr(flight.game, "runup", None) is not None:
+                sticks = flight.drone.sticks              # Anlauf: OSD/Ton zeigen die aufgezeichneten Sticks
             if ap is not None:
                 sticks = ap.cmd or sticks
                 if ap is pilot["camera"] and ap.done and flight.crashed_at is None:

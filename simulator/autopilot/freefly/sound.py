@@ -586,6 +586,10 @@ class Sound:
                 self.play("respawn")
             if sg and m["bsplit"] > last.get("bsplit", 0):
                 self.play("split_best")
+        if hasattr(g, "handovers"):                                      # Anlauf am Tor angekommen: Tor-Ton
+            m["hand"] = g.handovers
+            if sg and m["hand"] > last.get("hand", 0):
+                self.play("gate")
         if hasattr(g, "delta"):                                          # Geist: Abstand an jedem Tor
             m["delta"] = g.delta[2] if g.delta else None
             if sg and m["delta"] is not None and m["delta"] != last.get("delta") and self.settings.get("snd_ghost"):

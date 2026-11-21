@@ -61,6 +61,11 @@ class Flight:
             if sticks[0] < 0.05:
                 self.armed = True
             return
+        g = self.game
+        if g is not None and getattr(g, "runup", None) is not None:     # Checkpoint-Anlauf: Aufzeichnung läuft,
+            return g.runup_step(self, sticks, dt)                        # Sticks zählen nicht (modes.GhostRace)
+        if g is not None and getattr(g, "gas_hold", None) is not None:  # danach Gas-Übernahme
+            sticks = g.take_sticks(sticks, dt)
         vy = d.vel[1]
         prev = d.pos
         d.step(*sticks, dt)
