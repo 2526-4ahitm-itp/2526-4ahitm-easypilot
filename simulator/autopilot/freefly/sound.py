@@ -153,6 +153,8 @@ class MotorSynth:
         self.n_hi = _shaped_noise(n, sr, lambda f: np.exp(-((f - 2600) / 1700.0) ** 2), rng)
         self.n_pos = 0
 
+    air = 1.0          # Luftrauschen im Motor (0..1); bei Fahrtwind „aus“ fast weg – klingt sonst wie Wind
+
     def render(self, n, levels, gain):
         """n Samples (n x 2, float). levels: 4 Drehzahlen 0..1, gain: Ziel-Lautstärke 0..1."""
         sr = self.sr
@@ -186,7 +188,7 @@ class MotorSynth:
         out *= (0.25 * am)[:, None]
         k = (self.n_pos + np.arange(n)) % len(self.n_lo)
         self.n_pos = (self.n_pos + n) % len(self.n_lo)
-        out += (0.10 + 0.12 * lv)[:, None] * self.n_lo[k] + (0.03 + 0.22 * lv)[:, None] * self.n_hi[k] * am[:, None]
+        out += self.air * (0.10 + 0.12 * lv)[:, None] * self.n_lo[k] + (0.03 + 0.22 * lv)[:, None] * self.n_hi[k] * am[:, None]
         self.f, self.gain, self.level = f1, gain, lvl1
         return np.tanh(out * (0.8 * g)[:, None])       # weich begrenzt: bei 100 % kein Übersteuern
 
@@ -497,6 +499,8 @@ class Sound:
             self.motor_target = (levels, g * (0.25 + 0.75 * min(1.0, lvl) ** 1.1) * (0.85 + 0.3 * thr))
             speed = math.sqrt(sum(v * v for v in d.vel))
             want = 0.0
+            if self.synth is not None:
+                self.synth.air = 1.0 if self.settings.get("snd_wind") else 0.15
             if running and self.settings.get("snd_wind"):
                 want = self.gain("fx") * 0.9 * max(0.0, min(1.0, (speed - 4.0) / 32.0)) ** 1.4
             v = self.wind_vol + (want - self.wind_vol) * (1.0 - math.exp(-dt / 0.12))
