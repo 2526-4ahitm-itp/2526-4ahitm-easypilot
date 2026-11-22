@@ -39,8 +39,8 @@ Mit Konsole/Fehlermeldungen: `Freiflug-Konsole.bat --window`.
 Aktualisieren: `git pull`, danach bei geänderten Paketen `setup.ps1` nochmal.
 
 Als richtiges Programm mit Icon (Startmenü „EasyPilot Freiflug“, Desktop-Verknüpfung, eigene .exe in
-`C:\Spiele\EasyPilotFreiflug`): `powershell -ExecutionPolicy Bypass -File windows\install.ps1`. Nach `git pull`
-einfach nochmal ausführen. An die Taskleiste: Spiel starten, Rechtsklick aufs Icon → „An Taskleiste anheften“.
+`C:\Spiele\EasyPilotFreiflug`): **`simulator\windows\Installieren.bat`** doppelklicken. Nach `git pull`
+einfach nochmal. An die Taskleiste: Spiel starten, Rechtsklick aufs Icon → „An Taskleiste anheften“.
 
 Am Mac wie bisher: `simulator/mac/Sim-Fliegen.command` bzw. `python -m autopilot.freefly` aus `simulator/`.
 
@@ -53,12 +53,14 @@ Am Mac wie bisher: `simulator/mac/Sim-Fliegen.command` bzw. `python -m autopilot
 | Pfeile ↑ ↓ | Nicken vor / zurück |
 | Pfeile ← → | Rollen links / rechts |
 | Esc | Menü (dort Pfeile + Enter oder Maus) |
+| Alt+Tab / Fenster verlassen | Pause (Menü geht auf) |
 | R / Leertaste / Knopf an der Fernsteuerung | Neustart |
 | C / Backspace | Checkpoint-Rennen: zurück ans letzte Tor |
 | F | Vollbild ↔ Fenster |
 | M | Spielmodus weiter (Rennen, Checkpoint, Bomben, Ringe, Paket, Freestyle) |
 | B | Bomben-Modus |
 | G | Geist der Bestzeit an/aus |
+| V | Geist-Wiedergabe: Bestzeit-Runde aus Sicht des Geists (nochmal V oder R = selbst fliegen) |
 | P | Autopilot an/aus |
 | T | Steuerung: Automatisch / Fernsteuerung / Tastatur |
 | H | Anzeige (OSD) |

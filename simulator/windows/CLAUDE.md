@@ -55,8 +55,9 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
   bei Tags `v*` (dann auch Release-ZIP) und von Hand (Actions → Run workflow).
 - Lokal bauen: `cd simulator; .venv-win\Scripts\pip install pyinstaller; .venv-win\Scripts\pyinstaller --noconfirm windows\freiflug.spec`
   → `simulator\dist\EasyPilotFreiflug\` mit `EasyPilotFreiflug.exe` (ohne Konsole) und `Freiflug-Konsole.exe`.
-- Installieren mit Icon und Verknüpfungen: `windows\install.ps1` (baut, kopiert nach `C:\Spiele\EasyPilotFreiflug`,
-  Startmenü-Ordner + Desktop). Icon: `windows\freiflug.ico` (exe) und `autopilot/freefly/icon.png` (Fenster, `plat.window_icon`).
+- Installieren mit Icon und Verknüpfungen: `windows\Installieren.bat` → `install.ps1` (baut, kopiert nach
+  `C:\Spiele\EasyPilotFreiflug`, Startmenü-Ordner + Desktop). Simon doppelklickt das selbst: aus der Claude-App
+  landet der Startmenü-Ordner (liegt in `%APPDATA%`) nur in der Paket-Kopie. Icon: `windows\freiflug.ico` (exe) und `autopilot/freefly/icon.png` (Fenster, `plat.window_icon`).
 - Prüfen: `Freiflug-Konsole.exe --selftest`, `Freiflug-Konsole.exe --window --bench 8`, `Freiflug-Konsole.exe controller liste`.
 
 ## Typische Fehler

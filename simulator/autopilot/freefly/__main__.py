@@ -67,6 +67,7 @@ from . import nn_show                         # KI-Showcase: Lernen zuschauen, Z
 from .world import World
 from . import tracks                          # Strecken (Menü „Strecke“, --strecke), Bestzeit je Strecke
 from . import modes                           # Spielmodi: Geist, Ringe, Paket, Freestyle (Menü „Modus“, Taste M)
+from . import replay as replay_mod            # Geist-Wiedergabe aus Sicht des Geists (Taste V, Menü)
 from . import look as look_fx                 # FPV-Look (Sauber/Digital/Analog) und Grafik-Stufen (Menü „Kamera & Grafik“)
 from . import sound as snd_mod                # Ton: Motor, Fahrtwind, Effekte (Menü „Ton …“, Taste N)
 
@@ -126,6 +127,7 @@ MENU = [{"label": "Fliegen", "kind": "action", "key": "resume"},
         {"label": "Strecke", "kind": "value", "key": "strecke"},
         {"label": "Ring-Set", "kind": "value", "key": "ring_set"},
         {"label": "Geist der Bestzeit (G)", "kind": "toggle", "key": "ghost"},
+        {"label": "Geist-Wiedergabe (V)", "kind": "action", "key": "replay"},
         {"label": "Checkpoints & Copium …", "kind": "action", "key": "cpmenu"},
         {"label": "Kamera-Uptilt", "kind": "value", "key": "tilt"},
         {"label": "Sichtfeld", "kind": "value", "key": "fov"},
@@ -381,6 +383,7 @@ def main():
     post = look_fx.PostFx(renderer, msaa)          # Nachbearbeitung + Grafik-Stufe (Hoch = gleiche Optik)
     post.configure(settings)
     cur_menu = [menu]
+    ghost_replay = [None]                       # laufende Geist-Wiedergabe (replay.py) oder None
     losd = osd_ui.LiftoffOsd(renderer)
     from .modes_gfx import ModeGfx
     mgfx = ModeGfx(renderer)                      # Ringe, Paket, Stationen, Geist-Drohne (modes.py)
@@ -496,8 +499,29 @@ def main():
               f"{getattr(world, 'removed_deco', 0)} Bäume/Laternen geräumt ({time.perf_counter() - t0:.1f} s)")
         flight.say(world.track_info["name"], f"Schwierigkeit {world.track_info['stars']}/5", 3.0)
 
+    def stop_replay():
+        if ghost_replay[0] is not None:
+            ghost_replay[0].stop(flight)
+            ghost_replay[0] = None
+
+    def toggle_replay():
+        """Taste V / Menü: Bestzeit-Runde aus Sicht des Geists anschauen bzw. wieder selbst fliegen."""
+        if ghost_replay[0] is not None:
+            restart(full=True)                    # beendet die Wiedergabe (stop_replay)
+            return
+        if settings["mode"] not in modes.RACE_MODES:
+            flight.say("Geist-Wiedergabe gibt es im Rennen", "M = Modus wechseln", 2.0)
+            return
+        restart(full=True)
+        ghost = replay_mod.available(flight)
+        if ghost is None:
+            flight.say("Noch kein Geist", "erst eine Runde auf dieser Strecke fliegen", 2.0)
+            return
+        ghost_replay[0] = replay_mod.GhostReplay(flight, ghost)
+
     def restart(full=False):
         """full: Spielmodus von vorn (R, Menü); sonst geht ein Ringe-/Paket-/Freestyle-Lauf nach Absturz weiter."""
+        stop_replay()
         if settings.get("strecke") != world.track:
             switch_track()
         if settings["mode"] in modes.GAME_MODES + ("checkpoint",) and settings["auto"]:
@@ -570,6 +594,8 @@ def main():
         flight.drone.quat = qmul(axis_angle((0, 1, 0), math.radians(yaw)), axis_angle((1, 0, 0), math.radians(pitch)))
         flight.frozen = flight.armed = True
         flight.frozen = not os.environ.get("FREEFLY_DROP")      # Test: aus der Pose fallen lassen (Absturz)
+    if os.environ.get("FREEFLY_REPLAY"):                  # Test/Bild: gleich mit der Geist-Wiedergabe starten
+        toggle_replay()
     if os.environ.get("FREEFLY_CRATER"):                  # Test: Krater vorab setzen
         renderer.add_crater(tuple(float(v) for v in os.environ["FREEFLY_CRATER"].split(",")), 1.8)
     stats = {"crashes": 0, "laps": 0}
@@ -669,6 +695,12 @@ def main():
                 running = False
             elif ev.type in (pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED):
                 renderer.resize(pygame.display.get_window_size())
+            elif ev.type == pygame.WINDOWFOCUSLOST and not in_menu and not args.bench:
+                in_menu = True                            # Alt+Tab / Fenster verlassen: Pause wie mit Esc
+                menu_since[0] = time.perf_counter()
+                menu.sel = 0
+                cur_menu[0] = menu
+                pygame.mouse.set_visible(True)
             elif in_menu:
                 sel0 = cur_menu[0].sel
                 act = cur_menu[0].handle(ev, settings)
@@ -703,6 +735,9 @@ def main():
                     cur_menu[0] = menu
                     save_settings(settings)
                 elif act == "resume":
+                    resume()
+                elif act == "replay":
+                    toggle_replay()
                     resume()
                 elif act == "restart":
                     skip_or_restart()
@@ -753,6 +788,8 @@ def main():
                     change(settings, "mode", 1)
                     skip_or_restart()
                     flight.say(modes.MODE_LABEL[settings["mode"]], "M = nächster Modus", 2.0)
+                elif ev.key == pygame.K_v:                    # Geist-Wiedergabe an/aus (replay.py)
+                    toggle_replay()
                 elif ev.key == pygame.K_g:                    # Geist der Bestzeit an/aus
                     settings["ghost"] = not settings["ghost"]
                     modes.attach(flight, settings)
@@ -815,6 +852,8 @@ def main():
                         sticks = ap.step(flight.drone.state())
                 flight.step(sticks, DT)
                 t_phys += DT
+            if ghost_replay[0] is not None:               # Geist-Wiedergabe: Kamera auf der Aufzeichnung
+                ghost_replay[0].frame(flight, t_read)
             if ap is None and getattr(flight.game, "runup", None) is not None:
                 sticks = flight.drone.sticks              # Anlauf: OSD/Ton zeigen die aufgezeichneten Sticks
             if ap is not None:
