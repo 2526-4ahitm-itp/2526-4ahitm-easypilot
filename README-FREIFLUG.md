@@ -38,6 +38,10 @@ Starten: **`simulator\windows\Freiflug.bat`** doppelklicken (Vollbild, F = Fenst
 Mit Konsole/Fehlermeldungen: `Freiflug-Konsole.bat --window`.
 Aktualisieren: `git pull`, danach bei geänderten Paketen `setup.ps1` nochmal.
 
+Als richtiges Programm mit Icon (Startmenü „EasyPilot Freiflug“, Desktop-Verknüpfung, eigene .exe in
+`C:\Spiele\EasyPilotFreiflug`): `powershell -ExecutionPolicy Bypass -File windows\install.ps1`. Nach `git pull`
+einfach nochmal ausführen. An die Taskleiste: Spiel starten, Rechtsklick aufs Icon → „An Taskleiste anheften“.
+
 Am Mac wie bisher: `simulator/mac/Sim-Fliegen.command` bzw. `python -m autopilot.freefly` aus `simulator/`.
 
 ## 3. Steuerung

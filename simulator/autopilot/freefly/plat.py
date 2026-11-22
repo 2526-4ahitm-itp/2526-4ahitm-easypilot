@@ -29,6 +29,24 @@ def is_windows():
     return sys.platform == "win32"
 
 
+ICON = PKG / "freefly" / "icon.png"                  # Drohne aus dem EasyPilot-Logo (windows/freiflug.ico für die .exe)
+
+
+def window_icon(pygame):
+    """Windows: Fenster-Icon setzen und eigene Taskleisten-Gruppe, damit nicht das Python-Icon erscheint."""
+    if not is_windows():
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("EasyPilot.Freiflug")
+    except (AttributeError, OSError):
+        pass
+    try:
+        pygame.display.set_icon(pygame.image.load(str(ICON)))
+    except Exception:                                  # Icon fehlt: Spiel startet trotzdem
+        pass
+
+
 def frozen():
     """Läuft als .exe (PyInstaller)?"""
     return bool(getattr(sys, "frozen", False))

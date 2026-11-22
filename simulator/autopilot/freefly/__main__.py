@@ -358,6 +358,7 @@ def main():
             flags &= ~pygame.FULLSCREEN
             size = (1920, 1080)
         print("Testlauf unsichtbar (ein Sim zum Fliegen läuft gerade)")
+    plat.window_icon(pygame)              # Windows: eigenes Icon in Fenster und Taskleiste (Mac unverändert)
     open_display(size, flags, msaa)
     pygame.display.set_caption("EasyPilot – Freiflug")
     size = pygame.display.get_window_size()

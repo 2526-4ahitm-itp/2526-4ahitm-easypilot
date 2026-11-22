@@ -29,7 +29,8 @@ a = Analysis(
     [os.path.join(SPECPATH, "freiflug_start.py")],
     pathex=[SIM],
     binaries=[],
-    datas=[(os.path.join(SIM, "autopilot", "drone.json"), "autopilot")],
+    datas=[(os.path.join(SIM, "autopilot", "drone.json"), "autopilot"),
+           (os.path.join(SIM, "autopilot", "freefly", "icon.png"), os.path.join("autopilot", "freefly"))],
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],
@@ -41,7 +42,8 @@ pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 
 common = dict(debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
               disable_windowed_traceback=False, argv_emulation=False, target_arch=None,
-              codesign_identity=None, entitlements_file=None)
+              codesign_identity=None, entitlements_file=None,
+              icon=os.path.join(SPECPATH, "freiflug.ico"))       # Drohne aus dem EasyPilot-Logo
 game = EXE(pyz, a.scripts, [], exclude_binaries=True, name="EasyPilotFreiflug", console=False, **common)
 konsole = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Freiflug-Konsole", console=True, **common)
 
