@@ -11,6 +11,10 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
   möglichst klein halten, nicht committen/pushen ohne Simons ausdrückliches Ja; Windows-spezifisches gehört nach
   `autopilot/freefly/plat.py` (Pfade, Prozesse, Neustart) bzw. `autopilot/freefly/pad.py` (Controller).
   Mac-Verhalten darf sich nicht ändern.
+- **Spiel zum Spielen nie aus der Claude-Desktop-App starten:** die App ist ein MSIX-Paket, alles was sie startet
+  schreibt `%APPDATA%` nach `%LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\` um. Ein so gestarteter Sim
+  speichert Einstellungen/Bestzeiten dort, und der über Startmenü/Desktop gestartete findet sie nicht. Simon startet
+  selbst (Verknüpfung, `Freiflug.bat`); Testläufe mit `--bench` sind egal (speichern nichts).
 - Simons laufenden Sim nie beenden. Testläufe immer mit `--bench N` (dann unsichtbar, wenn sein Sim läuft,
   und ohne Speichern von Einstellungen). Keine Prozesse per Name killen (`taskkill /IM python.exe` trifft alles).
 - Nicht am Liftoff-Autopiloten (`autopilot/*.py` außerhalb von `freefly/`) weiterbauen.

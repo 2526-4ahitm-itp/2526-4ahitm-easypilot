@@ -35,9 +35,10 @@ Copy-Item -Force windows\freiflug.ico $Ziel
 
 $shell = New-Object -ComObject WScript.Shell
 $ico = Join-Path $Ziel "freiflug.ico"
-function New-Link($pfad, $ziel, $argumente, $info) {
+function New-Link($pfad, $programm, $argumente, $info) {
+    # Nicht $ziel nennen: PowerShell unterscheidet keine Gross-/Kleinschreibung, das wuerde $Ziel (Ordner) verdecken
     $l = $shell.CreateShortcut($pfad)
-    $l.TargetPath = $ziel
+    $l.TargetPath = $programm
     $l.Arguments = $argumente
     $l.WorkingDirectory = $Ziel
     $l.IconLocation = "$ico,0"
