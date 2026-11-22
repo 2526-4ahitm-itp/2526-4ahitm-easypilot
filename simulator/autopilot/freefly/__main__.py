@@ -68,6 +68,7 @@ from .world import World
 from . import tracks                          # Strecken (Menü „Strecke“, --strecke), Bestzeit je Strecke
 from . import modes                           # Spielmodi: Geist, Ringe, Paket, Freestyle (Menü „Modus“, Taste M)
 from . import replay as replay_mod            # Geist-Wiedergabe aus Sicht des Geists (Taste V, Menü)
+from . import calib as calib_mod              # Fernsteuerung im Spiel kalibrieren, mit Grafik (Menü, Windows)
 from . import look as look_fx                 # FPV-Look (Sauber/Digital/Analog) und Grafik-Stufen (Menü „Kamera & Grafik“)
 from . import sound as snd_mod                # Ton: Motor, Fahrtwind, Effekte (Menü „Ton …“, Taste N)
 
@@ -145,6 +146,8 @@ MENU = [{"label": "Fliegen", "kind": "action", "key": "resume"},
         {"label": "KI-Showcase …", "kind": "action", "key": "nnshow"},
         {"label": "Schnell-Neustart (ohne Countdown)", "kind": "toggle", "key": "quick"},
         {"label": "Steuerung (T)", "kind": "value", "key": "ctl"},
+        *([{"label": "Fernsteuerung kalibrieren …", "kind": "action", "key": "calib"}]
+          if plat.is_windows() else []),         # calib.py; am Mac kalibriert pilot.calibrate wie bisher
         {"label": "Tastatur-Empfindlichkeit", "kind": "value", "key": "kb_sens"},
         {"label": "Gas-Tempo (W/S)", "kind": "value", "key": "kb_gas"},
         {"label": "Beenden", "kind": "action", "key": "quit"}]
@@ -384,6 +387,7 @@ def main():
     post.configure(settings)
     cur_menu = [menu]
     ghost_replay = [None]                       # laufende Geist-Wiedergabe (replay.py) oder None
+    calib = {"on": False, "session": None, "art": None}   # Kalibrierung im Spiel (calib.py)
     losd = osd_ui.LiftoffOsd(renderer)
     from .modes_gfx import ModeGfx
     mgfx = ModeGfx(renderer)                      # Ringe, Paket, Stationen, Geist-Drohne (modes.py)
@@ -499,6 +503,46 @@ def main():
               f"{getattr(world, 'removed_deco', 0)} Bäume/Laternen geräumt ({time.perf_counter() - t0:.1f} s)")
         flight.say(world.track_info["name"], f"Schwierigkeit {world.track_info['stars']}/5", 3.0)
 
+    def calib_axes():
+        """Roh-Achsen der offenen Fernsteuerung (oder [])."""
+        try:
+            joy = pad.pad.joy
+            return [joy.get_axis(i) for i in range(joy.get_numaxes())]
+        except Exception:
+            return []
+
+    def calib_start():
+        calib["on"] = True
+        if calib["art"] is None:
+            calib["art"] = calib_mod.Art(renderer)
+        c = pad.pad
+        if c is None or not calib_axes():
+            calib["session"] = None                       # Grafik zeigt „keine Fernsteuerung“
+            return
+        cfg = getattr(c, "cfg", {}) or {}
+        calib["session"] = calib_mod.Session(cfg.get("name") or c.name, len(calib_axes()), time.perf_counter(),
+                                             kind=cfg.get("kind"))
+
+    def calib_key(key):
+        """Tasten während der Kalibrierung."""
+        ses = calib["session"]
+        if key == pygame.K_ESCAPE:
+            calib["on"] = False
+        elif key in (pygame.K_r, pygame.K_BACKSPACE):
+            calib_start()
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE) and ses is not None:
+            if ses.phase == "test":
+                ses.save(plat.controller_file())
+                new = open_controller()                   # neu öffnen: liest die gerade gespeicherte Datei
+                if new is not None:
+                    pad.pad, pad.last_pad = new, None
+                    pad.use_kb = pad.mode == "keyboard"
+                calib["on"] = False
+                flight.say("Fernsteuerung kalibriert", f"gespeichert: {plat.controller_file().name}", 2.5)
+                print("Kalibrierung gespeichert:", plat.controller_file())
+            elif ses.phase in ("wait", "measure"):
+                ses.feed(calib_axes(), time.perf_counter(), force=True)
+
     def stop_replay():
         if ghost_replay[0] is not None:
             ghost_replay[0].stop(flight)
@@ -607,6 +651,9 @@ def main():
           f"Sichtfeld {settings['fov']}°, Physik {PHYSICS_NAMES.get(settings.get('physik'), 'Klassisch')} {1 / DT:.0f} Hz")
 
     in_menu = not args.bench or args.menu
+    if os.environ.get("FREEFLY_CALIB"):                   # Bild/Test: gleich in der Kalibrierung starten
+        in_menu = True
+        calib_start()
     if args.menu and os.environ.get("FREEFLY_MENU") == "cp":    # Bild: Untermenü „Checkpoints & Copium“
         cur_menu[0] = cp_menu
     pygame.mouse.set_visible(in_menu or args.window)
@@ -701,6 +748,9 @@ def main():
                 menu.sel = 0
                 cur_menu[0] = menu
                 pygame.mouse.set_visible(True)
+            elif in_menu and calib["on"]:                 # Kalibrierung (calib.py) hat die Tasten
+                if ev.type == pygame.KEYDOWN:
+                    calib_key(ev.key)
             elif in_menu:
                 sel0 = cur_menu[0].sel
                 act = cur_menu[0].handle(ev, settings)
@@ -739,6 +789,8 @@ def main():
                 elif act == "replay":
                     toggle_replay()
                     resume()
+                elif act == "calib":
+                    calib_start()
                 elif act == "restart":
                     skip_or_restart()
                     resume()
@@ -820,7 +872,9 @@ def main():
         sticks = pad.read()
         acts, new_btn = btns.update(pad.buttons(), t_read, settings["mode"] == "checkpoint" and not in_menu,
                                     settings.get("cp_button"))
-        if new_btn and in_menu:
+        if new_btn and in_menu and calib["on"]:
+            pass                                              # Kalibrierung: Knöpfe/Schalter nicht als „Weiter“
+        elif new_btn and in_menu:
             if cur_menu[0] is cp_menu and cp_menu.items[cp_menu.sel]["key"] == "cp_button":
                 settings["cp_button"] = min(new_btn)          # Knopf lernen: Zeile wählen, Knopf drücken
                 snd.click()
@@ -988,7 +1042,12 @@ def main():
                 hud.message(flight.msg[0], flight.msg[1], (0.6, 1, 0.7, 1))
         else:
             menu.items[0]["label"] = "Weiter fliegen" if flight.flight_time > 0 else "Fliegen"
-            if cur_menu[0] is osd_menu:
+            if calib["on"]:                                # Kalibrierung: messen und zeichnen (calib.py)
+                raw = calib_axes()
+                if calib["session"] is not None and raw:
+                    calib["session"].feed(raw, t_read)
+                calib_mod.draw(hud, calib["art"], calib["session"], raw, t_read, has_pad=bool(raw))
+            elif cur_menu[0] is osd_menu:
                 osd_menu.draw(menu_values(settings), "Anzeige / OSD",
                               "Voreinstellung: Liftoff · Minimal · Zuschauer · Aus    H schaltet alles, O die Lageanzeige")
             elif cur_menu[0] is snd_menu:

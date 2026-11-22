@@ -82,7 +82,10 @@ vom Mac kopieren.
 - **DJI FPV RC 3:** einschalten, per USB-C-Datenkabel anstecken. Windows erkennt sie als Game-Controller
   (Systemsteuerung → „USB-Gamecontroller einrichten“ / `joy.cpl` zeigt sie an). Der Sim liest sie über SDL,
   ohne Zusatztreiber.
-- **Kalibrieren (einmal pro Gerät):** `Controller-Kalibrieren.bat` (exe-Ordner) bzw.
+- **Kalibrieren im Spiel (einfachste Variante):** Esc → „Fernsteuerung kalibrieren …“. Die Grafik zeigt, wohin
+  die Sticks sollen; ruhig halten, dann misst das Spiel automatisch (Balken). Am Ende Live-Test, Enter speichert,
+  R = nochmal, Esc = abbrechen.
+- **Kalibrieren in der Konsole (einmal pro Gerät):** `Controller-Kalibrieren.bat` (exe-Ordner) bzw.
   `simulator\windows\Controller-Kalibrieren.bat`. Den Anweisungen folgen: Sticks loslassen, Gas ganz unten,
   dann Gas oben, Gieren links/rechts, Nicken zurück/vor, Rollen links/rechts. Danach laufen die Werte live
   mit (Gas unten 0.00, oben 1.00, rechts/vor positiv); Strg+C beendet.

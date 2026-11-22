@@ -36,7 +36,8 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
    `.venv-win\Scripts\python.exe -m autopilot.freefly --window --bench 10 --autopilot --line --shot test.png`.
    Ohne Fenster: `.venv-win\Scripts\python.exe -m autopilot.freefly --selftest`.
 5. **Controller prüfen:** `.venv-win\Scripts\python.exe -m autopilot.freefly.pad liste` und `... pad test`;
-   kalibrieren mit `windows\Controller-Kalibrieren.bat` (interaktiv – das muss Simon selbst machen, Sticks bewegen).
+   kalibrieren mit `windows\Controller-Kalibrieren.bat` oder im Spiel (Menü „Fernsteuerung kalibrieren …“,
+   `autopilot/freefly/calib.py`, Bild: `FREEFLY_CALIB=1 … --bench 4 --shot x.png`) – Sticks bewegen muss Simon selbst.
 
 ## Wo liegt was (Windows)
 
