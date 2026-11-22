@@ -15,7 +15,10 @@ Paket, Freestyle, mehrere Autopiloten. Code: `simulator/autopilot/freefly/`.
 4. Fernsteuerung einmal kalibrieren: **`Controller-Kalibrieren.bat`** (siehe Abschnitt 4).
 
 Einstellungen, Bestzeiten, Geister und die Kalibrierung liegen in `%APPDATA%\EasyPilotFreiflug\`
-und bleiben beim Austausch der .exe erhalten. Fehler stehen in `%APPDATA%\EasyPilotFreiflug\freiflug.log`;
+und bleiben beim Austausch der .exe erhalten. Auf einen anderen PC mitnehmen: **`Spielstand-Sichern.bat`**
+schreibt `Dokumente\Freiflug-Spielstand-<Datum>.zip`; dort die ZIP auf **`Spielstand-Laden.bat`** ziehen (Freiflug
+vorher beenden). Beim Laden gilt jeweils das Bessere (Bestzeit, Geist, Copium-Abschnitt), der alte Stand landet
+vorher in `sicherungen\`. Aus dem Quellcode: `simulator\windows\Spielstand-*.bat` bzw. `python -m autopilot.freefly.savegame`. Fehler stehen in `%APPDATA%\EasyPilotFreiflug\freiflug.log`;
 `Freiflug-Konsole.exe` zeigt sie direkt an.
 
 ## 2. Spielen aus dem Quellcode (Windows)

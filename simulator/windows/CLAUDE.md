@@ -43,6 +43,7 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
 | Controller-Kalibrierung | `%APPDATA%\EasyPilotFreiflug\controller.local.json` |
 | Log (exe / Freiflug.bat) | `%APPDATA%\EasyPilotFreiflug\freiflug.log` |
 | anderer Ort (Tests) | Umgebungsvariable `FREEFLY_DATA=<Ordner>` |
+| Spielstand mitnehmen | `windows\Spielstand-Sichern.bat` / `Spielstand-Laden.bat` (`autopilot/freefly/savegame.py`; Laden nimmt das Bessere, sichert vorher nach `sicherungen\`, verweigert bei laufendem Sim) |
 
 ## .exe
 
