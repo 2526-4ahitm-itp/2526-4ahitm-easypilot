@@ -5,8 +5,8 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
 
 ## Regeln
 
-- **Repo ist privat:** `https://github.com/SimonnEder/easypilot-freiflug` (Remote `privat`). Nie auf `origin`
-  (Schul-Repo `2526-4ahitm-itp/2526-4ahitm-easypilot`) pushen, nie Inhalte daraus öffentlich machen.
+- **Repo:** Schul-Repo `https://github.com/2526-4ahitm-itp/2526-4ahitm-easypilot` (Remote `origin`), Änderungen
+  per Branch + Pull Request. Simons privates Repo `SimonnEder/easypilot-freiflug` (Remote `privat`) ist der alte Stand.
 - **Der Mac ist der Haupt-Entwicklungsrechner.** Auf Windows nur einrichten, spielen, Fehler finden. Fixes
   möglichst klein halten, nicht committen/pushen ohne Simons ausdrückliches Ja; Windows-spezifisches gehört nach
   `autopilot/freefly/plat.py` (Pfade, Prozesse, Neustart) bzw. `autopilot/freefly/pad.py` (Controller).
@@ -24,10 +24,10 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
 
 1. **Git:** `winget install Git.Git` (falls fehlt). Klonen bzw. aktualisieren:
    ```powershell
-   git clone https://github.com/SimonnEder/easypilot-freiflug.git $HOME\easypilot-freiflug   # erstes Mal
-   cd $HOME\easypilot-freiflug; git pull                                                     # danach
+   git clone https://github.com/2526-4ahitm-itp/2526-4ahitm-easypilot.git $HOME\easypilot   # erstes Mal
+   cd $HOME\easypilot; git pull                                                              # danach
    ```
-   Privates Repo: Anmeldung über Git Credential Manager (Browser) oder `gh auth login`.
+   Anmeldung über Git Credential Manager (Browser) oder `gh auth login`.
 2. **Python 3.12 oder 3.11:** `winget install Python.Python.3.12` (3.13 geht auch). Prüfen: `py -3.12 --version`.
 3. **Einrichten:** `cd simulator; powershell -ExecutionPolicy Bypass -File windows\setup.ps1 -NoPause`
    → `.venv-win`, Pakete aus `requirements-freiflug.txt` (numpy, pygame 2.6.1, moderngl, opencv-headless; kein torch),
@@ -52,7 +52,7 @@ Spieler-Doku: `README-FREIFLUG.md` im Repo-Wurzelverzeichnis. Code: `simulator/a
 
 ## .exe
 
-- Gebaut von GitHub Actions (`.github/workflows/windows-exe.yml`) bei Push auf `main` des privaten Repos,
+- Gebaut von GitHub Actions (`.github/workflows/windows-exe.yml`) bei Push auf `main` des privaten Repos (im Schul-Repo nur von Hand),
   bei Tags `v*` (dann auch Release-ZIP) und von Hand (Actions → Run workflow).
 - Lokal bauen: `cd simulator; .venv-win\Scripts\pip install pyinstaller; .venv-win\Scripts\pyinstaller --noconfirm windows\freiflug.spec`
   → `simulator\dist\EasyPilotFreiflug\` mit `EasyPilotFreiflug.exe` (ohne Konsole) und `Freiflug-Konsole.exe`.

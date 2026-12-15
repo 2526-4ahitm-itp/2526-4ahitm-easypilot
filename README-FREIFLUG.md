@@ -3,10 +3,26 @@
 Eigener FPV-Drohnen-Simulator: Rennen durch Tore, Checkpoint-Rennen mit Copium-Timer, Bomben, Ringe,
 Paket, Freestyle, mehrere Autopiloten. Code: `simulator/autopilot/freefly/`.
 
+## Schnellstart Windows
+
+Voraussetzung: Git und Python 3.12 (falls nicht da: `winget install Git.Git` und
+`winget install Python.Python.3.12`, danach ein neues PowerShell-Fenster öffnen).
+
+```powershell
+git clone https://github.com/2526-4ahitm-itp/2526-4ahitm-easypilot.git
+cd 2526-4ahitm-easypilot\simulator
+powershell -ExecutionPolicy Bypass -File windows\setup.ps1
+```
+
+Danach im Explorer **`simulator\windows\Freiflug.bat`** doppelklicken (Vollbild, Taste F = Fenster).
+Fernsteuerung einmal mit **`simulator\windows\Controller-Kalibrieren.bat`** einrichten.
+Details zu allen Wegen stehen in den Abschnitten unten.
+
 ## 1. Spielen mit der fertigen .exe (Windows, am einfachsten)
 
-1. Im privaten Repo `SimonnEder/easypilot-freiflug` unter **Actions → „Freiflug Windows-EXE“** den
-   neuesten grünen Lauf öffnen und das Artifact **EasyPilotFreiflug-windows** herunterladen
+1. Im Repo unter **Actions → „Freiflug Windows-EXE“** den neuesten grünen Lauf öffnen
+   (im Schul-Repo wird er von Hand mit *Run workflow* gestartet) und das
+   Artifact **EasyPilotFreiflug-windows** herunterladen
    (bei Versionen mit Tag `v…` liegt das ZIP auch unter **Releases**).
 2. ZIP entpacken, z. B. nach `C:\Spiele\EasyPilotFreiflug\`.
 3. **`EasyPilotFreiflug.exe`** doppelklicken → Vollbild. `Freiflug-Fenster.bat` startet im Fenster.
@@ -26,8 +42,8 @@ vorher in `sicherungen\`. Aus dem Quellcode: `simulator\windows\Spielstand-*.bat
 Einmal:
 
 ```powershell
-git clone https://github.com/SimonnEder/easypilot-freiflug.git
-cd easypilot-freiflug\simulator
+git clone https://github.com/2526-4ahitm-itp/2526-4ahitm-easypilot.git
+cd 2526-4ahitm-easypilot\simulator
 powershell -ExecutionPolicy Bypass -File windows\setup.ps1
 ```
 
