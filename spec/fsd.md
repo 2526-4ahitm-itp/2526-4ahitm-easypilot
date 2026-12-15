@@ -393,6 +393,11 @@ Datum vom Team zu ergänzen.
   und Wind). Fünf Strecken mit Schwierigkeitsstufen.
 - Im eigenen Simulator fliegen dieselben Autopiloten wie in Liftoff (Rennlinie oder nur Kamera)
   und ein Netz-Pilot, der aus seinen eigenen Flügen weiterlernt.
-- Spielmodi für Besucher:innen: Rennen gegen den Geist der Bestzeit, Ringe, Paket ausliefern,
-  Freestyle.
+- Spielmodi für Besucher:innen: Rennen gegen den Geist der Bestzeit (mit Geist-Wiedergabe),
+  Checkpoint-Rennen mit Respawn am letzten Tor und Copium-Timer (Summe der besten Abschnitte),
+  Ringe, Paket ausliefern, Freestyle. Synthetischer Motor- und Wind-Ton mit Effekten.
+- **Windows:** Der Freiflug läuft auch unter Windows, aus dem Quellcode (`simulator/windows/setup.ps1`,
+  `Freiflug.bat`) oder als `EasyPilotFreiflug.exe` mit Startmenü-Eintrag. DJI FPV RC 3 und Gamepads
+  werden im Spiel mit einer Grafik kalibriert. Spielstand (Bestzeiten, Geister, Einstellungen) lässt
+  sich als ZIP sichern und auf einem anderen PC laden. Anleitung: `README-FREIFLUG.md`.
 - Das Studio steuert den eigenen Simulator als zweite Wahl neben Liftoff, mit Bestenlisten.
