@@ -132,7 +132,7 @@ def _sample(joy, pump, seconds):
     return vals
 
 
-def calibrate():
+def calibrate(config=CONFIG):
     found = controllers()
     if not found:
         sys.exit("kein Controller gefunden (Fernsteuerung im USB-Joystick-Modus anstecken)")
@@ -166,8 +166,8 @@ def calibrate():
         axes[stick] = spec
         print(f"  {stick}: Achse {ax} ({lo[ax]:+.2f} .. {hi[ax]:+.2f})")
     cfg = {"name": name, "axes": axes, "buttons": {}}
-    CONFIG.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
-    print(f"\ngespeichert: {CONFIG}")
+    Path(config).write_text(json.dumps(cfg, indent=1), encoding="utf-8")
+    print(f"\ngespeichert: {config}")
 
 
 def test():

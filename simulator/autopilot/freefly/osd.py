@@ -21,7 +21,10 @@ Elemente (jedes einzeln schaltbar, gespeichert in freefly.local.json unter "osd"
   pfeil     Markierung bzw. Pfeil am Rand zum nächsten Ring, zur Station oder Lieferadresse
   ansage    große Einblendungen: Trick-Namen („BACKFLIP +200“), Kombo, Ringe, Paket
   geist     Geist der Bestzeit: Abstand an jedem Tor („+0,8 s“ rot / „−0,3 s“ grün) und Zeile „Geist“
-  (die vier neuen sind in allen Voreinstellungen außer „Aus“ an: ohne sie sind die Modi nicht spielbar)
+  copium    Copium-Timer (Rennen, Checkpoint-Rennen): links oben Copium-Zeit (Summe der besten Abschnitte) und
+            Bestzeit, im Checkpoint-Modus die Respawns; an jedem Tor die Abschnittszeit und der Abstand zum besten
+            Abschnitt (lila/gold = neuer bester, grün = schneller als in der Bestzeit-Runde, rot = langsamer)
+  (die fünf neuen sind in allen Voreinstellungen außer „Aus“ an: ohne sie sind die Modi nicht spielbar)
 
 Presets: Liftoff, Minimal, Zuschauer, Aus. Taste H schaltet alles (settings["hud"]), Taste O die Lageanzeige.
 Gezeichnet wird mit attitude.Batch (alle Striche, Punkte, Ringe in einem Zeichenaufruf) und Text-Sprites;
@@ -59,8 +62,9 @@ ELEMENTS = [
     ("pfeil", "Pfeil zum nächsten Ring / Ziel"),
     ("ansage", "Trick-Namen und Meldungen groß"),
     ("geist", "Geist: Abstand an jedem Tor"),
+    ("copium", "Copium: beste Abschnitte, Splits"),
 ]
-GAME = ("spiel", "pfeil", "ansage", "geist")                          # Spielmodi (modes.py)
+GAME = ("spiel", "pfeil", "ansage", "geist", "copium")                # Spielmodi (modes.py)
 LAGE = ("horizont", "lkompass", "leisten", "drohne3d", "karte")       # Taste O
 
 _on = lambda *keys: {k: k in keys for k, _ in ELEMENTS}
@@ -151,7 +155,7 @@ def clock(t):
     return f"{int(m):02d}:{int(sec):02d}:{int(sec * 100) % 100:02d}"
 
 
-FONT = "DIN Alternate,Avenir Next Condensed,Helvetica Neue"
+FONT = "DIN Alternate,Avenir Next Condensed,Helvetica Neue,Bahnschrift,Segoe UI"   # Windows: Bahnschrift (DIN-artig)
 W_A = 0.92              # Deckkraft Schrift
 L_A = 0.85              # Deckkraft Linien
 WHITE = (1, 1, 1, L_A)
@@ -229,7 +233,10 @@ class LiftoffOsd:
                 txt(self._txt("clock", now, clock(lap), 30), W / 2, 55 * S, 32 * S)
                 n = len(flight.world.gates)
                 name = getattr(flight.world, "track_info", {}).get("name", "")      # Strecke (tracks.py)
-                txt(f"{name.upper()}   RUNDE {lap_n + 1}   TOR {flight.next_gate + 1} / {n}".strip(), W / 2, 100 * S, 21 * S)
+                line = f"{name.upper()}   RUNDE {lap_n + 1}   TOR {flight.next_gate + 1} / {n}".strip()
+                if getattr(game, "cp", False):                                     # Checkpoint-Rennen (modes.py)
+                    line += f"   RESPAWNS {game.respawns}"
+                txt(self._txt("sub", now, line), W / 2, 100 * S, 21 * S)
             if big:
                 txt("Rundenzeit" if not bomb else "Zeit für dieses Ziel", W / 2, 20 * S, 15 * S,
                     tint=(1, 1, 1, 0.7), bold=False)
@@ -365,11 +372,98 @@ class LiftoffOsd:
                 txt(ic, bx, y, 17 * s, bold=True)
                 txt(name, bx - 28 * s, y, 19 * s, "right")
 
+        if o["copium"] and not bomb and not gmode and game is not None and hasattr(game, "copium"):
+            self._copium(B, txt, game, settings, W, H, s, S, now, big)
+        if ((o.get("ansage") or o.get("spiel")) and getattr(game, "cp", False)
+                and (getattr(game, "runup", None) is not None or getattr(game, "gas_hold", None) is not None)):
+            self._runup(B, txt, game, W, H, s, S, f_bot)
+
         B.flush(r.size)
         for text, x, y, size, anchor, tint, bold in texts:
             T.draw(text, x, y, size, anchor, tint=tint, bold=bold, family=FONT)
         if game is not None:
             self._game_overlay(hud, flight, game, gmode, o, W, H, s, now)
+
+    # ------------------------------------------------------------------ Copium-Timer (modes.GhostRace)
+
+    def _copium(self, B, txt, game, settings, W, H, s, S, now, big):
+        """Links oben: Copium-Zeit und Bestzeit (+ Respawns); unter der Uhr die Abschnittszeit am letzten Tor."""
+        from .modes import SPLIT_SHOW, fmt_s
+        cop, best = game.copium(), game.best_lap() or settings.get("best_lap")
+        x, y = 30 * s, 150 * S
+        rows = [("COPIUM", clock(cop) if cop is not None else self._missing(game), (0.85, 0.6, 1.0, W_A)),
+                ("BESTZEIT", clock(best) if best else "–", (1, 1, 1, W_A))]
+        if game.cp:
+            rows.append(("RESPAWNS", str(game.respawns), (0.55, 0.9, 1.0, W_A)))
+        for i, (lab, val, tint) in enumerate(rows):
+            yy = y + i * 46 * S
+            txt(lab, x, yy - 12 * S, 15 * S, "left", tint=(tint[0], tint[1], tint[2], 0.75), bold=False)
+            txt(self._txt("cop%d" % i, now, val, 10), x, yy + 9 * S, 26 * S, "left", tint=tint)
+        if big:
+            txt("theoretisch beste Runde: Summe der besten Abschnitte", x, y + len(rows) * 46 * S - 8 * S, 14 * S,
+                "left", tint=(1, 1, 1, 0.7), bold=False)
+        sp = game.split
+        if sp is None:
+            return
+        age = now - sp["at"]
+        if not sp.get("hold") and not 0.0 <= age < SPLIT_SHOW:
+            return
+        a = 1.0 if sp.get("hold") else min(1.0, (SPLIT_SHOW - age) / 0.4)
+        n = game.n or 1
+        where = "ZIEL" if sp["gate"] == 0 else f"TOR {sp['gate'] + 1}/{n}"
+        col = sp["color"]
+        oo = settings["osd"]                                                    # unter Kompass-Band / Gradkompass
+        yy = (205 if oo.get("lkompass") else 176 if oo.get("kompass") else 142) * S
+        w = 330 * S
+        B.add(W / 2, yy, w, 38 * S, (0, 0, 0, 0.32 * a))                     # dunkles Band, gut lesbar
+        B.add(W / 2 - w / 2 + 3 * S, yy, 6 * S, 38 * S, (col[0], col[1], col[2], 0.95 * a))
+        if sp["kind"] in ("respawn", "none"):
+            label = "mit Respawn, zählt nicht" if sp["kind"] == "respawn" else ""
+            txt(f"{where}   {fmt_s(sp['t'])}", W / 2 - 40 * S, yy, 22 * S, tint=(1, 1, 1, 0.9 * a))
+            if label:
+                txt(label, W / 2 + 118 * S, yy, 15 * S, tint=(1, 1, 1, 0.65 * a), bold=False)
+            return
+        txt(f"{where}   {fmt_s(sp['t'])}", W / 2 - 40 * S, yy, 22 * S, tint=(1, 1, 1, W_A * a))
+        if sp["delta"] is None:
+            d_txt = "ERSTER"
+        else:                                                                # Hundertstel wie in Trackmania
+            d_txt = f"{'+' if sp['delta'] >= 0 else '−'}{abs(sp['delta']):.2f} s".replace(".", ",")
+        txt(d_txt, W / 2 + 118 * S, yy, 22 * S, tint=(col[0], col[1], col[2], a))
+
+    @staticmethod
+    def _runup(B, txt, game, W, H, s, S, f_bot):
+        """Checkpoint-Anlauf (modes.GhostRace.runup): klein unten im Sichtrahmen „RESPAWN · TOR 4“ mit Balken bis zur
+        Übergabe und dem Gas, auf das der Stick soll; danach bis die Gas-Übernahme fertig ist nur die Gas-Zeile."""
+        from .modes import CP_CATCH
+        y = f_bot - 44 * S
+        left = game.runup_left()
+        h = game.gas_hold
+        rec = game.handover_throttle() if left is not None else (h["rec"] if h else None)
+        p = game.player_thr
+        if left is not None:
+            ru = game.runup
+            k = 1.0 - (left / ru["dur"] if ru["dur"] > 0 else 0.0)
+            w = 240 * S
+            B.add(W / 2, y, w + 8 * S, 30 * S, (0, 0, 0, 0.30))
+            B.add(W / 2 - w / 2 + w * k / 2, y + 12 * S, w * k, 3 * S, (0.35, 0.9, 1.0, 0.9))
+            txt(f"RESPAWN  –  {game.gate_name()}  –  {left:.1f} s".replace(".", ","), W / 2, y - 2 * S, 18 * S,
+                tint=(0.55, 0.9, 1.0, 0.95))
+        elif h is not None and h["caught"] is not None:
+            return                                          # gefangen: kurz überblenden, nichts mehr anzeigen
+        if rec is None:
+            return
+        rp = round(rec * 100)
+        if p is None or abs(p - rec) <= CP_CATCH:
+            line, tint = f"GAS {rp}  PASST", (0.45, 1.0, 0.55, 0.9)
+        else:
+            line, tint = f"GAS {'HOCH' if p < rec else 'RUNTER'} AUF {rp}   (STICK {round(p * 100)})", (1.0, 0.8, 0.3, 0.95)
+        txt(line, W / 2, y + 30 * S, 15 * S, tint=tint, bold=False)
+
+    @staticmethod
+    def _missing(game):
+        sp = (game.cop or {}).get("splits") or []
+        miss = sum(v is None for v in sp)
+        return f"– ({miss} fehlen)" if sp and miss < len(sp) else "–"
 
     # ------------------------------------------------------------------ Spielmodi (modes.py)
 

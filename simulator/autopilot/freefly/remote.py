@@ -163,7 +163,7 @@ class RemoteServer:
             c = {**c, "strecke": key(c["strecke"])}
         for k in ("mode", "ap_mode", "ap_k", "show_line", "mark", "hud", "strecke", "ring_set", "ghost"):
             if k in c and c[k] is not None and settings.get(k) != c[k]:
-                if k == "mode" and c[k] not in ("race", "bomb", "ringe", "paket", "freestyle"):
+                if k == "mode" and c[k] not in ("race", "checkpoint", "bomb", "ringe", "paket", "freestyle"):
                     continue
                 if k == "ring_set" and c[k] not in ("leicht", "schwer"):
                     continue
@@ -260,6 +260,9 @@ class RemoteServer:
             self.send({"ev": "crash", "reason": flight.crash_reason, "hit": bool(getattr(flight, "target_hit", False)),
                        "t": round(flight.flight_time, 3), "pos": _r(d.pos), "hits": flight.hits, "misses": flight.misses})
         g = getattr(flight, "game", None)
+        if g is not None and getattr(g, "respawns", 0) > L.get("respawns", 0) and L.get("game") is g:
+            self.send({"ev": "checkpoint", "n": g.respawns, "t": round(flight.flight_time, 3),   # Checkpoint-Rennen
+                       "gate": (g.cp_state or {}).get("gate")})
         if g is not None and g.result is not None and L.get("result") is not g.result:
             self.send({"ev": "result", "result": {k: v for k, v in g.result.items() if k != "log"}})
         if flight.target != L.get("target") and L.get("drone") is not None:
@@ -295,6 +298,8 @@ class RemoteServer:
         L = self._last
         L["drone"], L["next_gate"], L["crashed_at"], L["target"] = flight.drone, flight.next_gate, flight.crashed_at, flight.target
         L["result"] = getattr(getattr(flight, "game", None), "result", None)
+        L["game"] = getattr(flight, "game", None)
+        L["respawns"] = getattr(L["game"], "respawns", 0)
 
     def close(self):
         try:

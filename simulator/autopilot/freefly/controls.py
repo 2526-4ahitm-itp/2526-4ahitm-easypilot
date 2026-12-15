@@ -9,6 +9,11 @@ Eine Fernsteuerung, die erst nach dem Start angesteckt wird, findet Controls von
 schaut ein Hintergrund-Thread nach (pygame-Joystick oder RC 3 hinter OpenJoystickDriver über IOKit),
 geöffnet wird dann in der Spielschleife.
 
+Knöpfe der Fernsteuerung (Buttons): ein neu gedrückter Knopf startet neu (wie bisher). Im Checkpoint-Rennen
+(modes.py) setzt ein Knopf die Drohne ans letzte Tor zurück, lange halten (CP_HOLD) = Neustart von vorn;
+settings["cp_button"] = Nummer eines Knopfs: nur der ist dann der Checkpoint-Knopf, alle anderen starten neu
+(Menü „Checkpoints & Copium …“, Knopf lernen: Zeile wählen und den Knopf drücken). Tastatur: Backspace oder C.
+
 Tastatur: W/S Gas, A/D Gieren, Pfeile Nicken/Rollen. Der Ausschlag steigt sanft an (kein Sprung auf
 100 %), wie weit, stellt „Tastatur-Empfindlichkeit“ ein; „Gas-Tempo“ ist, wie schnell W/S das Gas
 verstellen (pro Sekunde, unabhängig von der Bildrate).
@@ -21,6 +26,36 @@ import pygame
 CTL_MODES = ("auto", "rc", "keyboard")
 CTL_LABEL = {"auto": "Automatisch", "rc": "RC 3", "keyboard": "Tastatur"}
 RC_NAME = "DJI FPV RC 3"
+CP_HOLD = 0.8            # s: Checkpoint-Knopf so lange halten = Neustart von vorn
+CP_KEYS = (pygame.K_BACKSPACE, pygame.K_c)
+
+
+class Buttons:
+    """Knopf-Belegung der Fernsteuerung: welcher Knopf was auslöst (Neustart / Checkpoint)."""
+
+    def __init__(self, held=()):
+        self.last = set(held)                # schon gedrückte Knöpfe/Schalter zählen nicht
+        self.down = {}                       # Knopf -> (Zeitpunkt, Neustart schon ausgelöst?)
+
+    def update(self, buttons, now, checkpoint=False, cp_button=None):
+        """buttons: jetzt gedrückte Knöpfe -> (Aktionen, neu gedrückte Knöpfe); Aktionen "restart" / "checkpoint"."""
+        buttons = set(buttons)
+        new = buttons - self.last
+        self.last = buttons
+        acts = []
+        for b in sorted(new):
+            if checkpoint and (cp_button is None or b == cp_button):
+                acts.append("checkpoint")    # sofort zurück, lange halten = Neustart
+                self.down[b] = [now, False]
+            else:
+                acts.append("restart")
+        for b in list(self.down):
+            if b not in buttons:
+                del self.down[b]
+            elif checkpoint and not self.down[b][1] and now - self.down[b][0] >= CP_HOLD:
+                self.down[b][1] = True
+                acts.append("restart")
+        return acts, new
 
 
 class Keyboard:
@@ -62,10 +97,20 @@ class Keyboard:
 
 
 def open_controller():
-    """Kalibrierte Fernsteuerung (pilot.Controller) oder None."""
+    """Kalibrierte Fernsteuerung (pilot.Controller) oder None.
+
+    Mac: pilot.Controller mit autopilot/controller.local.json (RC 3 über hid_mac), wie bisher.
+    Windows: pad.open_pad() – SDL-Joystick/Gamepad, Kalibrierung in %APPDATA%/EasyPilotFreiflug, sonst Vorgabe."""
+    import sys
     try:
-        from ..pilot import Controller
-        c = Controller()
+        if sys.platform == "darwin":
+            from ..pilot import Controller
+            c = Controller()
+        else:
+            from .pad import open_pad
+            c = open_pad()
+            if c.hint:
+                print(f"Fernsteuerung {c.name}: {c.hint}")
     except Exception as e:          # kein Controller / nicht kalibriert
         print("Fernsteuerung nicht verfügbar:", e)
         return None
@@ -84,6 +129,8 @@ class Controls:
         self.use_kb = pad is None
         self.last_pad = None
         self.notice = None                      # (Text, Untertitel) für das OSD, holt main ab
+        if getattr(pad, "hint", None):          # Windows: nicht kalibriert (pad.py) – einmal zeigen
+            self.notice = (f"{pad.name} verbunden", pad.hint)
         self._found = threading.Event()
         self._stop = threading.Event()
         self._next_try = 0.0
@@ -109,6 +156,8 @@ class Controls:
             return "W/S Gas  A/D Gieren  Pfeile Nicken/Rollen"
         if self.pad is None:
             return "keine Fernsteuerung gefunden, Tastatur aktiv (Fernsteuerung einstecken)"
+        if getattr(self.pad, "hint", None):                 # Windows: Fernsteuerung noch nicht kalibriert (pad.py)
+            return f"{self.pad.name}: {self.pad.hint}"
         return f"{self.pad.name}" + (" + Tastatur, wer zuletzt bewegt wird, steuert" if self.mode == "auto" else "")
 
     @property
@@ -157,7 +206,7 @@ class Controls:
                 self.pad = pad
                 self.last_pad = None
                 self.use_kb = self.mode == "keyboard"
-                self.notice = (f"{pad.name} verbunden", f"Steuerung: {CTL_LABEL[self.mode]}")
+                self.notice = (f"{pad.name} verbunden", getattr(pad, "hint", None) or f"Steuerung: {CTL_LABEL[self.mode]}")
 
     # ---------------------------------------------------------------- Lesen
     def read(self):

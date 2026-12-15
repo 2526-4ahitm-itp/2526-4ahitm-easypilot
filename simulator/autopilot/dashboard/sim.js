@@ -8,7 +8,8 @@ const SIM = (() => {
   const GAME = {ringe: "Ringe", paket: "Paket", freestyle: "Freestyle"};
   const GAME_DESC = {ringe: "Alle Ringe einsammeln, Reihenfolge egal. Absturz = +5 s, die Ringe bleiben. Pfeil zeigt zum nächsten.",
     paket: "Paket an der blauen Station holen (tief darüber schweben), an der grünen Adresse sanft absetzen. 5 Adressen.",
-    freestyle: "90 s Tricks: Flip, Rolle, Power-Loop, Split-S, Sturzflug, Durchflug, Lücke, Proximity. Kombos zählen mehr, Absturz verliert die Kombo."};
+    freestyle: "90 s Tricks: Flip, Rolle, Power-Loop, Split-S, Sturzflug, Durchflug, Lücke, Proximity. Kombos zählen mehr, Absturz verliert die Kombo.",
+    checkpoint: "Rennen mit Checkpoints: Absturz (oder Backspace / C / Knopf) = zurück ans letzte Tor mit dem Tempo von dort. Die Uhr läuft weiter, Respawns kosten nur Zeit."};
   const pts = n => `${Math.round(n || 0).toLocaleString("de-AT")} P`;
   const AP = {line: "Rennlinie", camera: "Nur Kamera", nn: "Neuronales Netz", bomb: "Bomben"};
   const kTxt = k => Number(k).toFixed(1).replace(".", ",");
@@ -112,17 +113,18 @@ const SIM = (() => {
   function renderControls() {
     if (!st) return;
     const s = st.settings, game = GAME[s.mode], bomb = s.mode === "bomb" || !!game;   // Spielmodi: ohne Autopilot/Strecke
+    const cp = s.mode === "checkpoint";                                                 // Checkpoint-Rennen: nur Menschen
     document.querySelectorAll("#simModeSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === s.mode));
-    $("simGameBox").classList.toggle("hidden", !game);
+    $("simGameBox").classList.toggle("hidden", !game && !cp);
     $("simRingRow").classList.toggle("hidden", s.mode !== "ringe");
     if (document.activeElement !== $("simRingSet")) $("simRingSet").value = s.ring_set || "leicht";
-    $("simGameDesc").textContent = game ? GAME_DESC[s.mode] : "";
-    if (game && who === "bot") document.querySelector('#simWho button[data-who="human"]').click();
-    document.querySelector('#simWho button[data-who="bot"]').disabled = !!game;
-    $("simApHead").classList.toggle("hidden", !!game);
+    $("simGameDesc").textContent = GAME_DESC[s.mode] || "";
+    if ((game || cp) && who === "bot") document.querySelector('#simWho button[data-who="human"]').click();
+    document.querySelector('#simWho button[data-who="bot"]').disabled = !!game || cp;
+    $("simApHead").classList.toggle("hidden", !!game || cp);
     $("simLapsRow").classList.toggle("hidden", !!game);
     document.querySelectorAll("#simApSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === s.ap_mode));
-    $("simApSeg").classList.toggle("hidden", bomb);
+    $("simApSeg").classList.toggle("hidden", bomb || cp);
     const nn = !bomb && st.nn && (s.ap_mode === "nn" || st.nn.show_mode);   // Netz-Pilot: Lernkurve + Stand
     $("simNN").classList.toggle("hidden", !nn);
     if (nn) {
@@ -134,7 +136,7 @@ const SIM = (() => {
         + (st.nn.running ? ` · Training läuft (${st.nn.phase === "ppo" ? "selbst verbessern" : "nachahmen"})` : "");
     }
     $("simApHead").textContent = bomb ? "Autopilot: Bomben-Ziele" : (who === "human" ? "Gegner: Autopilot" : "Autopilot");
-    $("simKRow").classList.toggle("hidden", bomb);
+    $("simKRow").classList.toggle("hidden", bomb || cp);
     if (document.activeElement !== $("simK")) { $("simK").value = s.ap_k; $("simKVal").textContent = kTxt(s.ap_k); }
     $("simKVal").title = s.ap_mode === "camera" ? `${Math.round(10 * s.ap_k)} m/s` : "";
     const opts = bomb ? [1, 3, 5, 10] : [1, 2, 3], cur = bomb ? s.targets : s.laps;
@@ -181,13 +183,14 @@ const SIM = (() => {
     const set = s.settings, bomb = set.mode === "bomb", tel = s.tel, game = GAME[set.mode];
     renderControls();
     if (game) return renderGame(s, set, tel);
+    const cp = set.mode === "checkpoint";
     document.querySelector("#simDelta").previousElementSibling.textContent = "Abstand";
-    document.querySelector("#simRef").previousElementSibling.textContent = "Autopilot";
+    document.querySelector("#simRef").previousElementSibling.textContent = cp ? "Respawns" : "Autopilot";
     const trName = (s.tracks || []).find(t => t.key === set.strecke)?.name || "Dorfrunde";
     $("mapTitle").textContent = bomb ? "EasyPilot-Sim · Dorf" : `EasyPilot-Sim · ${trName}`
       + (s.track && s.track.key !== set.strecke ? ` (Sim fliegt noch ${s.track.name})` : "");
     $("mapEnv").textContent = bomb ? `Bomben-Modus · ${set.targets} Ziel${set.targets > 1 ? "e" : ""} · je 30 s`
-      : `${set.laps} Runde${set.laps > 1 ? "n" : ""} · ${s.gates.length || 12} Tore · ${refName(s.ref_key)}`;
+      : `${set.laps} Runde${set.laps > 1 ? "n" : ""} · ${s.gates.length || 12} Tore · ${cp ? "Checkpoints" : refName(s.ref_key)}`;
     chip($("chipSim"), s.sim.running, s.sim.starting);
     $("chipSim").title = s.sim.running ? (s.sim.own ? "vom Studio gestartet" : "läuft schon (verbunden)") : "Sim aus";
     chip($("chipSimTel"), !!tel, false);
@@ -210,7 +213,7 @@ const SIM = (() => {
     // timing card
     $("simPilot").textContent = s.pilot || "Bereit";
     const ref = s.ref;
-    $("simBadge").innerHTML = s.kind === "human" ? `<span>gegen ${esc(refName(s.ref_key))}</span>` :
+    $("simBadge").innerHTML = s.kind === "human" && cp ? `<span>Checkpoint-Rennen</span>` : s.kind === "human" ? `<span>gegen ${esc(refName(s.ref_key))}</span>` :
       s.kind === "bot" ? `<span>${esc(refName(s.ref_key))}</span>` : "";
     const total = Math.max(1, s.gates_total);
     $("simGateLabel").textContent = bomb ? "Treffer" : "Tor";
@@ -221,7 +224,8 @@ const SIM = (() => {
       const sp = s.splits[i];
       el.className = i < s.splits.length ? (bomb && sp && !sp.hit ? "miss" : "done") : (i === s.splits.length && s.phase === "racing" ? "next" : "");
     });
-    $("simRef").textContent = ref ? (bomb ? `${ref.hits}/${total} · ${fmt(ref.time)} s` : fmt(ref.time) + " s") : "–";
+    $("simRef").textContent = cp ? (s.phase === "idle" && !s.splits.length ? "–" : String(s.respawns || 0))
+      : ref ? (bomb ? `${ref.hits}/${total} · ${fmt(ref.time)} s` : fmt(ref.time) + " s") : "–";
     $("simSpeed").textContent = tel ? Math.round(tel.speed) : "–";
     const d = $("simDelta");
     d.textContent = s.delta === null || s.kind !== "human" ? "–" : EP.fmtDelta(s.delta);
@@ -244,7 +248,8 @@ const SIM = (() => {
     if (s.phase === "starting") b.textContent = "Sim startet …";
     else if (!s.sim.running && s.phase === "idle") b.textContent = "Sim aus – „Sim starten“ öffnet das Fenster oben links";
     else if (s.phase === "racing") b.textContent = s.kind === "bot" ? `Der Autopilot fliegt (${refName(s.ref_key)})`
-      : (tel && !tel.armed ? `${s.pilot}: Gas ganz runter, dann ist die Drohne scharf` : `${s.pilot} fliegt gegen ${refName(s.ref_key)}`);
+      : (tel && !tel.armed ? `${s.pilot}: Gas ganz runter, dann ist die Drohne scharf`
+        : cp ? `${s.pilot} fliegt mit Checkpoints · ${s.respawns || 0} Respawn${s.respawns === 1 ? "" : "s"}` : `${s.pilot} fliegt gegen ${refName(s.ref_key)}`);
     else if (s.phase === "countdown") b.textContent = "Gleich geht es los";
     else if (s.phase === "ready") b.textContent = "Drohne geht an den Start";
     else if (s.phase === "error") { b.className = "banner err"; b.textContent = s.message; }
@@ -252,8 +257,10 @@ const SIM = (() => {
       if (r.time === null) b.textContent = `Nicht gewertet: ${r.reason}` + (bomb ? `, ${r.hits} Treffer` : `, ${r.gates} von ${r.gates_total} Toren`);
       else if (r.kind === "bot") b.textContent = `${r.name}: ${bomb ? r.hits + "/" + r.gates_total + " Treffer, " : ""}${fmt(r.time)} s` + (r.new_reference ? ", neue Bestzeit" : "");
       else if (r.beat_bot) { b.className = "banner win"; b.innerHTML = `${icon("trophy")}${esc(r.name)}: ${bomb ? r.hits + " Treffer, " : ""}${fmt(r.time)} s – besser als der Autopilot`; }
+      else if (cp) { b.className = "banner win"; b.textContent = `${r.name}: ${fmt(r.time)} s mit ${r.respawns || 0} Respawn${r.respawns === 1 ? "" : "s"}`
+        + (r.new_best_segments ? ` · ${r.new_best_segments} neue beste Abschnitte` : ""); }
       else { b.className = "banner lose"; b.textContent = `${r.name}: ${bomb ? r.hits + " Treffer, " : ""}${fmt(r.time)} s` + (r.bot_time && !bomb ? `, der Autopilot war ${fmt(r.time - r.bot_time)} s schneller` : ""); }
-    } else b.textContent = bomb ? "Wer trifft schneller als der Autopilot" : "Wer schlägt den Autopiloten";
+    } else b.textContent = bomb ? "Wer trifft schneller als der Autopilot" : cp ? "Checkpoint-Rennen: wer ist am schnellsten (Respawns kosten nur Zeit)" : "Wer schlägt den Autopiloten";
     $("simQueue").innerHTML = s.waiting.length ? "Als Nächstes: " + s.waiting.map(q => esc(q.name)).join(", ") : "";
     $("leftTag").textContent = s.pilot && s.phase !== "idle" ? (s.kind === "bot" ? "Autopilot live" : "Live · " + s.pilot) : "EasyPilot-Sim";
     $("rightTag").textContent = "Telemetrie";
@@ -282,15 +289,18 @@ const SIM = (() => {
 
     // boards
     const bd = s.board;
-    const head = bomb ? `– ${set.targets} Ziele` : `– ${trName}, ${set.laps} Runde${set.laps > 1 ? "n" : ""}`;
+    const head = bomb ? `– ${set.targets} Ziele` : `– ${trName}${cp ? ", Checkpoints" : ""}, ${set.laps} Runde${set.laps > 1 ? "n" : ""}`;
     $("simBoardHead").textContent = head;
     $("simBoardHead2").textContent = head;
     const rk = bd.ranking.length ? bd.ranking.map((x, i) => `<tr class="${i === 0 ? "gold" : ""}"><td>${i + 1}</td>
       <td>${esc(x.name)}${x.beat_bot ? `<span title="besser als der Autopilot">${icon("trophy")}</span>` : ""}</td>
-      <td class="s">${bomb ? x.hits + "×" : "k" + kTxt(x.k)}</td><td class="t">${fmt(x.time)} s</td></tr>`).join("")
+      <td class="s">${bomb ? x.hits + "×" : cp ? (x.respawns || 0) + "× R" : "k" + kTxt(x.k)}</td><td class="t">${fmt(x.time)} s</td></tr>`).join("")
       : `<tr><td></td><td class="muted">Noch keine Zeiten</td></tr>`;
     $("simRanking").innerHTML = rk;
     $("simRanking2").innerHTML = rk;
+    const cop = bomb ? "" : copiumHtml(bd.copium, s.sim_copium, bd.ranking[0]);
+    $("simCopium").innerHTML = cop;
+    $("simCopium2").innerHTML = cop;
     $("simRecent").innerHTML = bd.recent.length ? bd.recent.map(x => `<tr><td>${x.kind === "bot" ? icon("bot") : icon("user")}</td>
       <td>${esc(x.name)}${x.beat_bot ? icon("trophy") : ""}</td><td class="t">${bomb ? x.hits + "× · " : ""}${x.time === null ? "–" : fmt(x.time) + " s"}</td>
       <td><button class="small" onclick="if(confirm('Lauf löschen?')) cmd({action:'sim_delete', id:'${x.id}'})">löschen</button></td></tr>`).join("")
@@ -298,6 +308,20 @@ const SIM = (() => {
     $("simRefs").innerHTML = bd.refs.length ? bd.refs.map(x => `<tr class="${x.key === s.ref_key ? "gold" : ""}"><td></td><td>${esc(refName(x.key))}</td>
       <td class="t">${bomb ? x.hits + "× · " : ""}${fmt(x.time)} s</td></tr>`).join("") : `<tr><td></td><td class="muted">Noch kein Autopilot-Lauf</td></tr>`;
     lastPhase = s.phase;
+  }
+
+  // Copium (freefly/modes.py, studio_sim.SimBoard.copium): Summe der besten Abschnitte = theoretisch beste Runde
+  function copiumHtml(c, simc, best) {
+    if (!c) return "";
+    const sp = c.splits || [], n = sp.length;
+    let h = `<b style="color: #c58cff">Copium</b> ${c.time !== null && c.time !== undefined ? fmt(c.time) + " s"
+      : n ? `– noch ${c.missing} von ${n} Abschnitten offen` : "– noch kein Abschnitt"}`;
+    if (best && c.time) h += ` · Bestzeit ${fmt(best.time)} s (noch ${fmt(Math.max(0, best.time - c.time))} s drin)`;
+    if (n) h += `<br><span style="font-size: 12px; opacity: 0.85">Beste Abschnitte: ` + sp.map((v, i) =>
+      `${i === 0 ? "Ziel" : "T" + (i + 1)} ${v === null ? "–" : fmt(v)}`).join(" · ") + "</span>";
+    if (simc && simc.copium) h += `<br><span style="font-size: 12px; opacity: 0.7">Im Sim (alle Flüge, diese Physik): Copium ${fmt(simc.copium)} s`
+      + (simc.best_lap ? ` · Bestzeit ${fmt(simc.best_lap)} s` : "") + "</span>";
+    return h;
   }
 
   // ---------------------------------------------------------------- map (top down, north = +z up)
@@ -627,6 +651,7 @@ const SIM = (() => {
       : `<tr><td></td><td class="muted">Noch keine Ergebnisse</td></tr>`;
     $("simRanking").innerHTML = rk;
     $("simRanking2").innerHTML = rk;
+    $("simCopium").innerHTML = $("simCopium2").innerHTML = "";          // Spielmodi: kein Copium
     $("simRecent").innerHTML = s.board.recent.length ? s.board.recent.map(x => `<tr><td>${icon("user")}</td><td>${esc(x.name)}</td>
       <td class="t">${byPts ? pts(x.points) : fmt(x.time) + " s"}</td>
       <td><button class="small" onclick="if(confirm('Lauf löschen?')) cmd({action:'sim_delete', id:'${x.id}'})">löschen</button></td></tr>`).join("")

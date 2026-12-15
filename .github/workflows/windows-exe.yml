@@ -1,0 +1,109 @@
+name: Freiflug Windows-EXE
+
+# Baut EasyPilot Freiflug als Windows-Programm (PyInstaller, simulator/windows/freiflug.spec).
+# Läuft im privaten Repo SimonnEder/easypilot-freiflug bei Push auf main, bei Tags v* und von Hand;
+# im Schul-Repo nur von Hand (workflow_dispatch), damit dort keine Minuten verbraucht werden.
+# Ergebnis: Artifact "EasyPilotFreiflug-windows" (ZIP), bei Tags v* zusätzlich ein GitHub-Release mit dem ZIP.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths: ['simulator/**', '.github/workflows/windows-exe.yml', 'README-FREIFLUG.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write          # Release bei Tags
+
+jobs:
+  exe:
+    if: github.repository == 'SimonnEder/easypilot-freiflug' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: simulator
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'
+      FREEFLY_DATA: ${{ github.workspace }}\freiflug-daten    # Einstellungen/Log der Tests nicht in %APPDATA%
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: simulator/requirements-freiflug.txt
+
+      - name: Pakete (schlank, ohne torch)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-freiflug.txt pyinstaller
+
+      - name: Unit-Tests Plattform (müssen grün sein)
+        run: python -m unittest -v autopilot.tests.test_freefly_plat
+
+      - name: Alle Unit-Tests (Info, blockiert nicht)
+        continue-on-error: true
+        run: python -m unittest discover -s autopilot/tests -t .
+
+      - name: Selbsttest aus dem Quellcode (ohne Fenster)
+        run: python -m autopilot.freefly --selftest
+
+      - name: EXE bauen
+        run: pyinstaller --noconfirm windows/freiflug.spec
+
+      - name: Selbsttest der EXE (ohne Fenster)
+        run: |
+          .\dist\EasyPilotFreiflug\Freiflug-Konsole.exe --selftest
+          if ($LASTEXITCODE -ne 0) { throw "Selbsttest der EXE fehlgeschlagen ($LASTEXITCODE)" }
+
+      # Der Runner hat keine Grafikkarte: Mesa (llvmpipe, Software-OpenGL 4.5) neben eine Kopie der EXE legen
+      # und 8 s fliegen. Klappt das nicht (kein Desktop im Runner o. ä.), bleibt der Build trotzdem grün.
+      - name: Kurzflug mit Software-OpenGL (Mesa, best effort)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDL_AUDIODRIVER: dummy
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern "mesa3d-*-release-msvc.7z" --dir mesa
+          7z x (Get-ChildItem mesa\*.7z)[0].FullName -omesa\x -y | Out-Null
+          Copy-Item -Recurse dist\EasyPilotFreiflug flugtest
+          Copy-Item mesa\x\x64\*.dll flugtest\
+          $p = Start-Process -FilePath flugtest\Freiflug-Konsole.exe -NoNewWindow -PassThru -Wait `
+               -ArgumentList "--window","--size","1280x720","--bench","8","--autopilot","--line","--keyboard","--shot","$PWD\kurzflug.png" `
+               -RedirectStandardOutput kurzflug.txt -RedirectStandardError kurzflug-err.txt
+          Get-Content kurzflug.txt, kurzflug-err.txt
+          if ($p.ExitCode -ne 0) { throw "Kurzflug: Exit $($p.ExitCode)" }
+
+      - name: Kurzflug-Bild hochladen
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurzflug
+          path: |
+            simulator/kurzflug.png
+            simulator/kurzflug*.txt
+          if-no-files-found: ignore
+
+      - name: ZIP packen
+        run: |
+          Copy-Item ..\README-FREIFLUG.md dist\EasyPilotFreiflug\
+          Copy-Item windows\exe\*.bat dist\EasyPilotFreiflug\
+          Compress-Archive -Path dist\EasyPilotFreiflug -DestinationPath EasyPilotFreiflug-windows.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyPilotFreiflug-windows
+          path: simulator/dist/EasyPilotFreiflug
+          retention-days: 30
+
+      - name: Release (nur bei Tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: simulator/EasyPilotFreiflug-windows.zip
+          generate_release_notes: true

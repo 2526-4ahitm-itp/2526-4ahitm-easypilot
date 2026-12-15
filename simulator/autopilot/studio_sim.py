@@ -7,6 +7,11 @@ und landet in der Bestenliste der Strecke; der beste Autopilot-Lauf je Art und k
 Geist auf der Karte).
 Ein Sim, der schon mit --remote läuft (z. B. von Hand gestartet), wird einfach verbunden.
 
+Checkpoint-Rennen (freefly/modes.py, nur Menschen): Absturz = Respawn am letzten Tor im Sim, der Lauf geht weiter,
+die Uhr auch; eigene Bestenliste cp-<strecke>-<n>lap.json mit Anzahl Respawns.
+Copium (Rennen + Checkpoint): jede Bestenliste merkt sich die besten Abschnitte (Tor zu Tor) aller Menschen-Läufe,
+auch abgebrochener; Abschnitte mit Respawn zählen nicht. Summe = Copium-Zeit (theoretisch beste Runde).
+
 Spielmodi für Menschen (freefly/modes.py): Ringe (Set leicht/schwer, Wertung Zeit), Paket und Freestyle (Wertung
 Punkte). Der Sim meldet das Ergebnis selbst ("result"); ein Absturz beendet diese Läufe nicht. Eigene Bestenliste
 je Modus (ringe-<set>.json, paket.json, freestyle.json), ohne Autopilot.
@@ -30,7 +35,8 @@ DEFAULTS = {"mode": "race", "ap_mode": "line", "ap_k": 0.6, "laps": 1, "targets"
             "ring_set": "leicht"}
 AP_NAMES = {"line": "Rennlinie", "camera": "Nur Kamera", "nn": "Neuronales Netz", "bomb": "Bomben"}
 GAME_MODES = ("ringe", "paket", "freestyle")          # freefly/modes.py: nur Menschen, Ergebnis kommt vom Sim
-MODES = ("race", "bomb") + GAME_MODES
+MODES = ("race", "checkpoint", "bomb") + GAME_MODES
+HUMAN_ONLY = GAME_MODES + ("checkpoint",)            # ohne Autopilot
 TITLE_BAR = 28           # macOS-Fenster: Titelleiste über dem Bild (wie window_mac.TITLE_BAR)
 
 
@@ -69,6 +75,7 @@ class SimBoard:
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
+        self.data.setdefault("seg", [])         # Copium: beste Abschnittszeit je Tor (Index = Tor am Ende)
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -106,6 +113,27 @@ class SimBoard:
             self.save()
         return e
 
+    def add_segments(self, segs, n):
+        """Copium: (Tor, Zeit)-Abschnitte eines Menschen-Laufs eintragen -> Anzahl neuer Bestwerte."""
+        new = 0
+        with self.lock:
+            seg = self.data.get("seg") or []
+            if len(seg) != n:
+                seg = [None] * n
+            for gate, t in segs:
+                if 0 <= gate < n and t > 0 and (seg[gate] is None or t < seg[gate]):
+                    seg[gate] = round(t, 3)
+                    new += 1
+            self.data["seg"] = seg
+            if new:
+                self.save()
+        return new
+
+    def copium(self):
+        seg = self.data.get("seg") or []
+        miss = sum(v is None for v in seg)
+        return {"time": round(sum(seg), 3) if seg and not miss else None, "splits": seg, "missing": miss}
+
     def delete(self, run_id):
         with self.lock:
             self.data["runs"] = [r for r in self.data["runs"] if r["id"] != run_id]
@@ -121,7 +149,7 @@ class SimBoard:
         refs = [{"key": k, **{f: v.get(f) for f in ("time", "hits", "name", "ap_mode", "k", "date")}}
                 for k, v in sorted(self.data["bot"].items())]
         return {"ranking": sorted(best.values(), key=key)[:top], "refs": refs,
-                "recent": list(reversed(self.data["runs"][-8:]))}
+                "recent": list(reversed(self.data["runs"][-8:])), "copium": self.copium()}
 
 
 class SimStudio:
@@ -172,6 +200,7 @@ class SimStudio:
                 self._boards[name] = SimBoard(self.dir / name, points=s["mode"] != "ringe")
             return self._boards[name]
         name = f"bomb-{int(s['targets'])}ziele.json" if s["mode"] == "bomb" else \
+            f"cp-{tr}-{int(s['laps'])}lap.json" if s["mode"] == "checkpoint" else \
             f"race-{int(s['laps'])}lap.json" if tr == "dorfrunde" else f"race-{tr}-{int(s['laps'])}lap.json"
         if name not in self._boards:
             self._boards[name] = SimBoard(self.dir / name, bomb=s["mode"] == "bomb")
@@ -291,8 +320,8 @@ class SimStudio:
             return {"ok": False, "error": "unknown action"}
         if not self.client.connected:
             return {"ok": False, "error": "Der Sim läuft nicht – erst „Sim starten“."}
-        if a == "sim_bot" and self.settings["mode"] in GAME_MODES:
-            return {"ok": False, "error": "Ringe, Paket und Freestyle fliegen nur Menschen."}
+        if a == "sim_bot" and self.settings["mode"] in HUMAN_ONLY:
+            return {"ok": False, "error": "Checkpoints, Ringe, Paket und Freestyle fliegen nur Menschen."}
         c = {"id": uuid.uuid4().hex[:6], "kind": "bot" if a == "sim_bot" else "human"}
         c["name"] = ((cmd.get("name") or "").strip()[:24] or "Gast") if c["kind"] == "human" else self.bot_name()
         self.queue_list.append({"id": c["id"], "kind": c["kind"], "name": c["name"]})
@@ -339,7 +368,8 @@ class SimStudio:
         self.run = {"t0": None, "base": 0.0, "last_t": 0.0, "splits": [], "path": [], "finished": False, "end": None,
                     "bomb": bomb, "hits": 0, "misses": 0, "sim_m": 0, "target": None,
                     "total": self.gates_total(), "key": self.ref_key(), "start_gate": tel.get("next_gate", 0),
-                    "game": s["mode"] if game else None, "result": None}
+                    "game": s["mode"] if game else None, "result": None,
+                    "cp": s["mode"] == "checkpoint", "respawns": 0, "dirty": []}
         self.client.send(cmd="go")
         self.client.send(cmd="say", text="Los!", sub=None, s=1.0)
         self.live.update(phase="racing", countdown=0)
@@ -460,10 +490,19 @@ class SimStudio:
             if len(r["splits"]) >= r["total"]:
                 r["time"] = now
                 r["end"] = "im Ziel"
+        elif e == "checkpoint":            # Checkpoint-Rennen: zurück ans letzte Tor, Uhr läuft weiter
+            r["respawns"] += 1
+            if len(r["splits"]) not in r["dirty"]:
+                r["dirty"].append(len(r["splits"]))      # dieser Abschnitt zählt nicht für Copium
         elif e == "crash":
-            r["end"] = f"Absturz: {ev.get('reason', '')}"
+            if not r.get("cp"):
+                r["end"] = f"Absturz: {ev.get('reason', '')}"
         elif e == "respawn":
-            r["end"] = r["end"] or "Neustart im Sim"
+            if r.get("cp") and not r["splits"]:          # vor dem ersten Tor: Sim startet neu, Lauf geht weiter
+                r["base"] += r["last_t"] - r["t0"]
+                r["t0"] = r["last_t"] = 0.0
+            else:
+                r["end"] = r["end"] or "Neustart im Sim"
 
     def _sampler(self):
         """Pfad des laufenden Laufs (Geist, Karte) alle 50 ms aus der Telemetrie."""
@@ -502,9 +541,19 @@ class SimStudio:
             self.live.update(phase="finished" if gr else "dnf", message=why)
             print("sim result:", json.dumps(res, ensure_ascii=False), flush=True)
             return res
+        if r.get("cp"):
+            res["respawns"] = r.get("respawns", 0)
+        if kind == "human" and not bomb and len(r.get("splits") or []) >= 2:   # Copium: auch abgebrochene Läufe
+            from .freefly.modes import segments
+            n = len((self.client.hello or {}).get("gates") or []) or 12
+            segs = [sg for k, sg in enumerate(segments(r["splits"], n, r.get("start_gate", 0)), start=1)
+                    if k not in r.get("dirty", [])]
+            res["new_best_segments"] = board.add_segments(segs, n)
         if t is not None:
             entry = {"name": name, "kind": kind, "time": t, "splits": r["splits"], "hits": r.get("hits", 0),
                      "misses": r.get("misses", 0), "ap_mode": self.kind(), "k": float(self.settings["ap_k"])}
+            if r.get("cp"):
+                entry["respawns"] = r.get("respawns", 0)
             if kind == "bot":
                 res["new_reference"] = board.add_bot(res["key"], {**entry, "path": r["path"][::2]})
                 board.add_run(entry, res["key"])
@@ -546,6 +595,9 @@ class SimStudio:
         tel = self.client.latest()
         hello = self.client.hello or {}
         game = (tel or {}).get("game") if r and r.get("game") else None
+        tg = (tel or {}).get("game") or {}
+        sim_cop = {k: tg.get(k) for k in ("copium", "best_lap", "best_splits", "respawns", "split", "cp")} \
+            if tg.get("mode") in ("race", "checkpoint") else None             # Copium des Sims (Strecke + Physik)
         return {**self.live, "settings": self.settings, "kind_ap": self.kind(), "ref_key": key, "game": game,
                 "tracks": tracks.summary(), "track": hello.get("track") or {"key": "dorfrunde", "name": "Dorfrunde", "stars": 2},
                 "sim": {"running": self.client.connected, "own": self.proc is not None and self.proc.poll() is None,
@@ -556,7 +608,8 @@ class SimStudio:
                 "delta": delta, "ref": ({k: ref.get(k) for k in ("time", "splits", "hits", "name", "date")} if ref else None),
                 "ghost_id": f"{key}|{ref.get('date')}|{ref.get('time')}" if ref and ref.get("path") else None,
                 "last_result": self.last_result, "waiting": self.queue_list, "board": board.summary(),
-                "controllers": self.controllers(), "events": self.events[-6:],
+                "controllers": self.controllers(), "events": self.events[-6:], "sim_copium": sim_cop,
+                "respawns": r.get("respawns", 0) if r else 0,
                 "nn": self._nn(tel)}
 
     def _nn(self, tel):

@@ -113,3 +113,4 @@ nb-configuration.xml
 
 # macOS autopilot Python env (simulator/mac/setup.sh)
 simulator/.venv/
+simulator/.venv-win/

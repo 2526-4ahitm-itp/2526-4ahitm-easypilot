@@ -32,6 +32,7 @@ import time
 import numpy as np
 
 from .nn import MODEL_DIR, N_PRIV, N_STATE, camera
+from . import plat
 from .nn_show import EP_DIR, LEARN, PIDFILE, WANT, read_json
 
 
@@ -404,14 +405,15 @@ def main(argv):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # kill: trotzdem sauber beenden (finally)
     try:
         os.nice(10)
-    except OSError:
+    except (OSError, AttributeError):                 # Windows: kein os.nice
         pass
     os.environ.setdefault("FREEFLY_PHYSIK", "liftoff")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     try:
         other = int(PIDFILE.read_text().strip())
         if other != os.getpid():
-            os.kill(other, 0)
+            if not plat.pid_alive(other):               # Windows: os.kill(pid, 0) würde ihn beenden
+                raise OSError
             log(f"Lern-Prozess läuft schon (pid {other})")
             return
     except (OSError, ValueError):

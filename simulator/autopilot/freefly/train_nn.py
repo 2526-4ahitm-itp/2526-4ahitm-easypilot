@@ -296,7 +296,7 @@ def fast_sticks():
 def worker(conn, wid, n_envs, n_variants, seed, strecken=()):
     try:
         os.nice(3)                     # etwas unter normal: Simons Spiel und der Mac bleiben flüssig
-    except OSError:
+    except (OSError, AttributeError):
         pass
     import moderngl
     from ..sysid import load_model
