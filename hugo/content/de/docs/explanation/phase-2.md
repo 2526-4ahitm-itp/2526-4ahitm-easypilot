@@ -73,12 +73,17 @@ selbst in der Hand haben:
   gefittet) und „Realistisch“ (echte 5-Zoll-Drohne mit Motoren, Betaflight-Regler, Akku und Wind)
 - **Autopiloten:** dieselbe Rennlinie und derselbe Renn-Regler wie in Liftoff, auch nur nach
   Kamerabild, dazu ein neuronales Netz, das aus seinen eigenen Flügen weiterlernt
-- **Für Besucher:innen:** Rennen gegen den Geist der Bestzeit, Ringe sammeln, Paket ausliefern,
-  Freestyle, FPV-Look „Digital“ und „Analog“
+- **Für Besucher:innen:** Rennen gegen den Geist der Bestzeit (auch als Wiedergabe aus Sicht des
+  Geists), Checkpoint-Rennen mit Respawn am letzten Tor und Copium-Timer, Ringe sammeln, Paket
+  ausliefern, Freestyle, FPV-Look „Digital“ und „Analog“, Motor- und Wind-Ton
+- **Windows:** läuft auch unter Windows, aus dem Quellcode oder als `.exe` mit Startmenü-Eintrag,
+  Fernsteuerung wird im Spiel mit einer Grafik kalibriert, Spielstand lässt sich auf einen anderen
+  PC mitnehmen
 - **Studio:** Das Studio steuert den eigenen Simulator als zweite Wahl neben Liftoff.
 
-Starten (nach `simulator/mac/setup.sh`): `simulator/mac/Sim-Fliegen.command`, im Fenster mit
-`--window`. Ohne Fernsteuerung wird mit der Tastatur geflogen.
+Starten am Mac (nach `simulator/mac/setup.sh`): `simulator/mac/Sim-Fliegen.command`, im Fenster mit
+`--window`. Unter Windows: [Freiflug unter Windows starten](../../how-to-guides/freiflug-windows).
+Ohne Fernsteuerung wird mit der Tastatur geflogen.
 
 ### Web-Simulator (begonnen, ruht)
 
@@ -91,7 +96,7 @@ ruht seit 13.10.2026; die Arbeit ist in Liftoff und den eigenen Freiflug-Simulat
 - **M9:** 10 Runden hintereinander bei 100 % ohne Fehler
 - **M12:** Testreihe in Liftoff mit 10 GPS-Zielen, 0 Kollisionen
 - Generalprobe mit Mitschüler:innen und Checkliste für den Tag der offenen Tür
-- Review und Windows-Test für macOS-Port und Freiflug-Simulator (PR #84)
+- Freiflug auf einem Windows-PC mit der DJI FPV RC 3 testen (Windows-Port seit PR #102)
 - Entscheidung, wie es mit dem Web-Simulator weitergeht
 
 Plan und Tasks:

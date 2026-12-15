@@ -23,7 +23,7 @@ Der Liftoff-Hover (§11) zeigt schon, dass Telemetrie und Regelung in Liftoff fu
 
   Dazu gehören §20.5 und US-12.
 - **macOS-Port:** Autopilot und Studio laufen auch auf einem Mac mit Liftoff aus Steam; nur die Anbindung ans Betriebssystem ist getauscht (virtuelles Gamepad über OpenJoystickDriver statt vJoy, Fenster, Bildschirmaufnahme). Start per Doppelklick (§20.7).
-- **Eigener Freiflug-Simulator:** eigener Simulator mit drei Physik-Modellen, fünf Strecken, Spielmodi für Besucher:innen, denselben Autopiloten wie in Liftoff, einem lernenden Netz-Piloten und Fernsteuerung aus dem Studio (§20.7).
+- **Eigener Freiflug-Simulator:** eigener Simulator mit drei Physik-Modellen, fünf Strecken, Spielmodi für Besucher:innen (auch Checkpoint-Rennen mit Copium-Timer), Ton, denselben Autopiloten wie in Liftoff, einem lernenden Netz-Piloten und Fernsteuerung aus dem Studio; läuft auf macOS und Windows (auch als .exe), mit Spielstand zum Mitnehmen (§20.7).
 - **Test-Harness:** automatische Serienflüge mit Reset, Messung von Rundenzeit, Torquote, Abstand zum Torrand und Abstürzen. Läuft über Nacht, bei steigender Geschwindigkeit bis 100 % (§13, §20.3).
 
 ## Capabilities

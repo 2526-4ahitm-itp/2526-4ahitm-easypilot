@@ -84,7 +84,7 @@ Aufteilung (Vorschlag, vom Team zu bestätigen): **A** = Regelung, Planung, Lift
 - [ ] 6.3 [SPEC] Hugo-Doku: Erklärung (Erkennung, Ideallinie, Renn-Regler, Planung), Anleitung „TdoT aufbauen“, C4-Komponenten aktualisieren, Präsentation ergänzen.
 - [ ] 6.4 [SPEC] Specs `gate-racing`, `waypoint-navigation`, `race-event` auf den echten Stand setzen, Change archivieren.
 
-## 7. macOS und eigener Freiflug-Simulator (nach M12, Stand 20.11.2026)
+## 7. macOS und eigener Freiflug-Simulator (nach M12, Stand 15.12.2026)
 
 - [x] 7.1 [GAP] Autopilot auf macOS: OpenJoystickDriver-Gamepad (`mac/ojdpad.py`), `window_mac.py`, `capture_mac.py`, `paths.py`, Anleitung `simulator/mac/README.md`.
 - [x] 7.2 [GAP] Studio auf macOS: getrennte Fenster, Start per Doppelklick, Präsentationsmodus, Controller-Erkennung, Kiosk-Ausgang.
@@ -93,4 +93,8 @@ Aufteilung (Vorschlag, vom Team zu bestätigen): **A** = Regelung, Planung, Lift
 - [x] 7.5 [GAP] KI-Showcase: Netz-Pilot, Lernen aus eigenen Flügen, Zeitraffer.
 - [x] 7.6 [GAP] Physik „Realistisch“ und fünf Strecken mit Schwierigkeitsstufen; Tests `test_physics_real.py`, `test_freefly_tracks.py`.
 - [x] 7.7 [GAP] Spielmodi (Geist, Ringe, Paket, Freestyle), FPV-Look, Grafik-Stufen; Tests `test_freefly_modes.py`, `test_freefly_look.py`.
+- [x] 7.9 [GAP] Ton (synthetischer Motor-/Wind-Ton, Effekte, Menü „Ton“), Checkpoint-Rennen mit Respawn-Anlauf und Copium-Timer; Tests `test_freefly_sound.py`, `test_freefly_checkpoint.py`, `test_freefly_anlauf.py`.
+- [x] 7.10 [GAP] Freiflug auf Windows: `freefly/plat.py`, `freefly/pad.py`, `simulator/windows/` (setup.ps1, Freiflug.bat, Installieren.bat), .exe-Workflow `windows-exe.yml`, Anleitung `README-FREIFLUG.md`; Test `test_freefly_plat.py`.
+- [x] 7.11 [GAP] Spielstand sichern/laden (`freefly/savegame.py`), Geist-Wiedergabe (`freefly/replay.py`), Kalibrieren mit Grafik (`freefly/calib.py`); Tests `test_freefly_savegame.py`, `test_freefly_replay.py`, `test_freefly_calib.py`.
+- [ ] 7.12 [TEST] Freiflug auf einem Windows-PC mit DJI FPV RC 3 testen (.exe und Quellcode).
 - [ ] 7.8 [SPEC] Specs `autopilot-macos` und `freefly-simulator` nach dem Archivieren unter `openspec/specs/` prüfen.
